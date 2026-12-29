@@ -1,4 +1,4 @@
-//! An extensible, Proxmox-inspired web GUI for KubeVirt — libvirt virtual
+//! An extensible, Proxmox-inspired web GUI for `KubeVirt` — libvirt virtual
 //! machines on Kubernetes.
 //!
 //! Every action travels over one WebSocket (`/ws`) and is made with the

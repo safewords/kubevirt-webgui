@@ -40,6 +40,7 @@ impl RpcError {
         Self::new(400, "BadRequest", message)
     }
 
+    #[must_use]
     pub fn unauthorized() -> Self {
         Self::new(401, "Unauthorized", "sign in first")
     }
@@ -81,6 +82,7 @@ pub struct Conn {
 }
 
 impl Conn {
+    #[must_use]
     pub fn new(socket: Socket) -> Self {
         Self { socket, session: RwLock::new(None), subscriptions: Default::default() }
     }
@@ -150,6 +152,7 @@ impl Sink {
     }
 
     /// Send one event; `false` once nobody is listening.
+    #[must_use]
     pub fn emit(&self, data: Value) -> bool {
         self.conn.send(&json!({ "op": "event", "id": self.id, "data": data }))
     }
@@ -207,7 +210,7 @@ impl Registry {
     /// Register an extension's methods and topics under its id.
     pub fn install(&mut self, extension: &dyn Extension) {
         let manifest = extension.manifest();
-        self.current = manifest.id.clone();
+        self.current.clone_from(&manifest.id);
         extension.register(self);
 
         let mut manifest = manifest;
@@ -261,6 +264,7 @@ impl Registry {
         self.topics.insert(name.to_string(), TopicEntry { handler, extension: self.current.clone() });
     }
 
+    #[must_use]
     pub fn manifests(&self) -> Vec<ExtensionManifest> {
         self.extensions.values().cloned().collect()
     }

@@ -87,6 +87,7 @@ pub fn cidr(text: &str) -> Result<String, String> {
     Ok(format!("{}/{len}", Ipv4Addr::from(u32::from(addr) & mask)))
 }
 
+#[must_use]
 pub fn is_mac(text: &str) -> bool {
     let parts: Vec<&str> = text.split(':').collect();
     parts.len() == 6 && parts.iter().all(|p| p.len() == 2 && u8::from_str_radix(p, 16).is_ok())
@@ -116,6 +117,7 @@ pub struct Current {
 }
 
 /// The SNAT rule in the form [`owned_rules`] normalises `iptables -S` to.
+#[must_use]
 pub fn snat_rule(r: &Resolved, client: &str) -> String {
     format!(
         "-A POSTROUTING -s {client} -d {}/32 -m comment --comment {COMMENT_PREFIX}{} -j SNAT --to-source {}",
@@ -149,7 +151,7 @@ pub fn owned_rules(listing: &str) -> Vec<String> {
 pub type Command = Vec<String>;
 
 fn argv(parts: &[&str]) -> Command {
-    parts.iter().map(|s| s.to_string()).collect()
+    parts.iter().map(std::string::ToString::to_string).collect()
 }
 
 /// The commands that turn `current` into what `desired` describes. Removals
@@ -212,8 +214,9 @@ pub fn commands(desired: &[Resolved], current: &Current) -> Vec<Command> {
     out
 }
 
-/// The bridge KubeVirt made for a bridged interface: `podInterfaceName` is a
+/// The bridge `KubeVirt` made for a bridged interface: `podInterfaceName` is a
 /// dummy device `pod<id>`, and the bridge is `k6t-<id>`.
+#[must_use]
 pub fn bridge_for(pod_interface: &str, bridges: &[String]) -> Option<String> {
     let id = pod_interface.strip_prefix("pod").unwrap_or(pod_interface);
     let expected = format!("k6t-{id}");
@@ -221,6 +224,7 @@ pub fn bridge_for(pod_interface: &str, bridges: &[String]) -> Option<String> {
 }
 
 /// Packets translated per interface, from `iptables -t nat -L POSTROUTING -v -x -n`.
+#[must_use]
 pub fn packet_counts(listing: &str) -> Vec<(String, u64)> {
     let mut counts: Vec<(String, u64)> = Vec::new();
     for line in listing.lines() {

@@ -1,16 +1,16 @@
 //! Letting one namespace clone disks out of another.
 //!
 //! CDI refuses a cross-namespace clone unless the *target* namespace's
-//! ServiceAccount may `create datavolumes/source` in the source namespace. A
-//! VM's DataVolume templates are created by virt-controller on behalf of the
-//! VM's namespace's `default` ServiceAccount, so a VM that boots from an ISO in
+//! `ServiceAccount` may `create datavolumes/source` in the source namespace. A
+//! VM's `DataVolume` templates are created by virt-controller on behalf of the
+//! VM's namespace's `default` `ServiceAccount`, so a VM that boots from an ISO in
 //! the image library fails with "insufficient permissions in clone source
 //! namespace" long after the wizard said it was created — and every start
 //! after that is refused with "stop/start already underway".
 //!
 //! Before such a VM or disk is created, this grants exactly that permission:
 //! a Role in the source namespace that allows nothing but cloning, bound to
-//! the target namespace's ServiceAccounts. It runs as the signed-in user, so
+//! the target namespace's `ServiceAccounts`. It runs as the signed-in user, so
 //! it only succeeds for someone who could have granted it by hand.
 
 use std::collections::BTreeSet;
@@ -28,7 +28,7 @@ fn str_at<'a>(value: &'a Value, pointer: &str) -> &'a str {
     value.pointer(pointer).and_then(Value::as_str).unwrap_or_default()
 }
 
-/// The namespaces, other than `target`, that these DataVolumes (or VM
+/// The namespaces, other than `target`, that these `DataVolumes` (or VM
 /// `dataVolumeTemplates`) clone from.
 pub fn sources<'a>(target: &str, data_volumes: impl IntoIterator<Item = &'a Value>) -> BTreeSet<String> {
     data_volumes
@@ -49,7 +49,8 @@ pub fn sources<'a>(target: &str, data_volumes: impl IntoIterator<Item = &'a Valu
         .collect()
 }
 
-/// The RoleBinding's name for clones into `target`.
+/// The `RoleBinding`'s name for clones into `target`.
+#[must_use]
 pub fn binding_name(target: &str) -> String {
     format!("kubevirt-webgui-clone-to-{target}")
 }
@@ -95,7 +96,7 @@ async fn create_once(kube: &Kube, collection: ResourceRef, object: &Value) -> Re
     }
 }
 
-/// Let `target`'s ServiceAccounts clone out of each of `sources`. A refusal is
+/// Let `target`'s `ServiceAccounts` clone out of each of `sources`. A refusal is
 /// logged with what an administrator would need to do, not raised: the user
 /// may lack RBAC rights the cluster has already granted some other way.
 pub async fn grant(task: &TaskHandle, kube: &Kube, target: &str, sources: &BTreeSet<String>) {

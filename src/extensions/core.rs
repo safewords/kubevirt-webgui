@@ -138,7 +138,7 @@ async fn discovery(ctx: Ctx, p: Value) -> RpcResult {
 /// The namespaces this user can work in.
 ///
 /// Listing namespaces is a cluster-scoped permission many users lack. They
-/// still have namespaces — their ServiceAccount's own, at least — so a refusal
+/// still have namespaces — their `ServiceAccount`'s own, at least — so a refusal
 /// here narrows the answer rather than failing it.
 async fn namespaces(ctx: Ctx, _: Value) -> RpcResult {
     let kube = ctx.kube()?;
@@ -386,7 +386,7 @@ async fn resource_delete(ctx: Ctx, p: Value) -> RpcResult {
 }
 
 /// Call any subresource — how a plugin reaches an action the core does not
-/// wrap, such as a new KubeVirt verb.
+/// wrap, such as a new `KubeVirt` verb.
 async fn resource_subresource(ctx: Ctx, p: Value) -> RpcResult {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
@@ -445,7 +445,7 @@ async fn resource_logs(ctx: Ctx, p: Value) -> RpcResult {
     Ok(Value::String(String::from_utf8_lossy(&bytes).into_owned()))
 }
 
-/// Mint a token for a ServiceAccount — Proxmox's "API tokens", with the
+/// Mint a token for a `ServiceAccount` — Proxmox's "API tokens", with the
 /// cluster doing the issuing and RBAC deciding who may.
 async fn serviceaccount_token(ctx: Ctx, p: Value) -> RpcResult {
     #[derive(Deserialize)]

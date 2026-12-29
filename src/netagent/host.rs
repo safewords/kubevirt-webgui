@@ -5,7 +5,7 @@
 //! process on the node, and `nsenter -t <pid> -n` enters the namespace a
 //! process lives in — the pod's, for QEMU. It also runs with the host's
 //! network, which is where the gateway's MAC is read from; entering PID 1's
-//! namespace instead is refused by the runtime's AppArmor profile.
+//! namespace instead is refused by the runtime's `AppArmor` profile.
 
 use std::collections::{BTreeSet, HashSet};
 use std::time::Duration;
@@ -47,12 +47,13 @@ async fn output(mut command: Command, cmd: &[String]) -> Result<String, String> 
 }
 
 fn args(parts: &[&str]) -> Vec<String> {
-    parts.iter().map(|s| s.to_string()).collect()
+    parts.iter().map(std::string::ToString::to_string).collect()
 }
 
 /// QEMU processes for `namespace/name` on this node, one per network
 /// namespace (two during a same-node migration). libvirt names the domain
 /// `<namespace>_<name>`, and QEMU carries it as `-name guest=<domain>,…`.
+#[must_use]
 pub fn qemu_pids(namespace: &str, name: &str) -> Vec<u32> {
     let needle = format!("guest={namespace}_{name}");
     let mut seen = HashSet::new();
@@ -68,13 +69,12 @@ pub fn qemu_pids(namespace: &str, name: &str) -> Vec<u32> {
         if !matches {
             continue;
         }
-        let netns =
-            std::fs::read_link(format!("/proc/{pid}/ns/net")).map(|p| p.display().to_string()).unwrap_or_default();
+        let netns = std::fs::read_link(format!("/proc/{pid}/ns/net")).map_or_default(|p| p.display().to_string());
         if seen.insert(netns) {
             pids.push(pid);
         }
     }
-    pids.sort();
+    pids.sort_unstable();
     pids
 }
 

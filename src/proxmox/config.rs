@@ -18,6 +18,7 @@ pub struct Props {
 }
 
 impl Props {
+    #[must_use]
     pub fn parse(value: &str) -> Self {
         let mut props = Props::default();
         for (i, part) in value.split(',').enumerate() {
@@ -42,12 +43,14 @@ impl Props {
         self.pairs.get(key).map(String::as_str)
     }
 
+    #[must_use]
     pub fn flag(&self, key: &str) -> bool {
         matches!(self.get(key), Some("1" | "on" | "yes" | "true"))
     }
 }
 
 /// `64G`, `528K`, `4M`, `1T` or plain bytes.
+#[must_use]
 pub fn parse_size(value: &str) -> Option<u64> {
     let value = value.trim();
     let (number, unit) = match value.char_indices().find(|(_, c)| c.is_ascii_alphabetic()) {
@@ -185,7 +188,7 @@ pub struct VmConfig {
     pub lock: Option<String>,
     pub has_snapshots: bool,
     pub cloud_init: bool,
-    /// Settings with no KubeVirt equivalent, in words.
+    /// Settings with no `KubeVirt` equivalent, in words.
     pub not_imported: Vec<String>,
     pub digest: String,
 }
@@ -218,6 +221,7 @@ const NIC_MODELS: [&str; 11] = [
 ];
 
 /// Proxmox's Windows OS types: `win11`, `win10`, `w2k8`, `wxp`, …
+#[must_use]
 pub fn is_windows(ostype: &str) -> bool {
     ostype.starts_with("win") || ostype.starts_with("w2k") || ostype == "wxp" || ostype == "wvista"
 }
@@ -246,7 +250,7 @@ pub fn parse(config: &Map<String, Value>, sizes: &BTreeMap<String, u64>) -> VmCo
     let cpu_type = cpu.get("cputype").map(String::from).or(cpu.head.clone()).unwrap_or_else(|| "kvm64".into());
 
     let efidisk = text(config, "efidisk0").map(|v| Props::parse(&v));
-    let smbios = text(config, "smbios1").map(|v| Props::parse(&v)).unwrap_or_default();
+    let smbios = text(config, "smbios1").map_or_default(|v| Props::parse(&v));
 
     let mut disks = Vec::new();
     let mut nics = Vec::new();
@@ -402,8 +406,7 @@ pub fn parse(config: &Map<String, Value>, sizes: &BTreeMap<String, u64>) -> VmCo
         name: text(config, "name").unwrap_or_default(),
         description: text(config, "description"),
         tags: text(config, "tags")
-            .map(|t| t.split([';', ',', ' ']).filter(|s| !s.is_empty()).map(String::from).collect())
-            .unwrap_or_default(),
+            .map_or_default(|t| t.split([';', ',', ' ']).filter(|s| !s.is_empty()).map(String::from).collect()),
         ostype: text(config, "ostype"),
         bios: text(config, "bios").unwrap_or_else(|| "seabios".into()),
         machine,

@@ -22,7 +22,7 @@ pub fn discovered_plugins() -> Vec<String> {
         return Vec::new();
     };
     let mut urls: Vec<String> = entries
-        .filter_map(|e| e.ok())
+        .filter_map(std::result::Result::ok)
         .filter_map(|e| e.file_name().into_string().ok())
         .filter(|name| name.ends_with(".js") || name.ends_with(".mjs"))
         .filter(|name| safe_plugin_path(name))

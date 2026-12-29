@@ -7,7 +7,7 @@
 //! restart and migration, and hand-applied rules go with it. See
 //! <https://github.com/safewords/kubevirt-webgui/issues/1>.
 //!
-//! This runs on every KubeVirt node as a DaemonSet. Every few seconds it
+//! This runs on every `KubeVirt` node as a `DaemonSet`. Every few seconds it
 //! lists the VMIs on its node (and those migrating to it) that carry
 //! [`plan::SPEC_ANNOTATION`], and for each launcher pod:
 //!
@@ -15,7 +15,7 @@
 //!    `snatTo` (by default the LAN gateway), so the guest sees a LAN peer;
 //! 2. pins `snatTo`'s MAC as a permanent neighbour on the in-pod bridge and
 //!    routes the client ranges via it, on the bridge — without that,
-//!    br_netfilter sends the de-NATed replies out of the pod's `eth0`;
+//!    `br_netfilter` sends the de-NATed replies out of the pod's `eth0`;
 //! 3. removes any of its own rules that are no longer wanted,
 //!
 //! and reports what it did on the VMI as [`plan::STATUS_ANNOTATION`]. Being a
@@ -164,14 +164,14 @@ impl Agent {
                 match self.resolve(vmi, entry, &bridges).await {
                     Ok(r) => desired.push(r),
                     Err((state, message)) => {
-                        outcomes.push((entry.interface.clone(), Outcome { state, message, detail: json!({}) }))
+                        outcomes.push((entry.interface.clone(), Outcome { state, message, detail: json!({}) }));
                     }
                 }
             }
             let result = self.converge(*pid, &desired).await;
-            let counts = host::counters(*pid).await.map(|l| plan::packet_counts(&l)).unwrap_or_default();
+            let counts = host::counters(*pid).await.map_or_default(|l| plan::packet_counts(&l));
             for r in desired {
-                let packets = counts.iter().find(|(i, _)| *i == r.interface).map(|(_, n)| *n).unwrap_or(0);
+                let packets = counts.iter().find(|(i, _)| *i == r.interface).map_or(0, |(_, n)| *n);
                 // What a pass changed is in the agent's log; the status says
                 // what is true now.
                 let (state, message) = match &result {
@@ -215,7 +215,7 @@ impl Agent {
             };
             match rows.iter_mut().find(|r| r["interface"] == interface) {
                 Some(existing) if rank(outcome.state) > rank(existing["state"].as_str().unwrap_or("")) => {
-                    *existing = row
+                    *existing = row;
                 }
                 Some(_) => {}
                 None => rows.push(row),
@@ -243,7 +243,7 @@ impl Agent {
             .pointer("/status/interfaces")
             .and_then(Value::as_array)
             .and_then(|list| list.iter().find(|i| i["name"] == entry.interface.as_str()));
-        let pod_interface = status.map(|i| str_at(i, "/podInterfaceName")).unwrap_or_default();
+        let pod_interface = status.map_or_default(|i| str_at(i, "/podInterfaceName"));
         if pod_interface.is_empty() {
             return Err((
                 "Failed",
@@ -280,14 +280,15 @@ impl Agent {
 
         let gateway_mac = match entry.gateway_mac.as_deref().filter(|m| *m != "auto") {
             Some(mac) => mac.to_lowercase(),
-            None => match self.macs.get(&entry.snat_to).filter(|(_, at)| at.elapsed() < MAC_TTL) {
-                Some((mac, _)) => mac.clone(),
-                None => {
+            None => {
+                if let Some((mac, _)) = self.macs.get(&entry.snat_to).filter(|(_, at)| at.elapsed() < MAC_TTL) {
+                    mac.clone()
+                } else {
                     let mac = host::gateway_mac(&entry.snat_to).await.map_err(|e| ("Failed", e))?;
                     self.macs.insert(entry.snat_to.clone(), (mac.clone(), Instant::now()));
                     mac
                 }
-            },
+            }
         };
 
         let mut clients: Vec<String> = entry.clients.iter().filter_map(|c| plan::cidr(c).ok()).collect();
@@ -317,10 +318,8 @@ impl Agent {
     /// Write `status` unless nothing but the counters changed recently.
     async fn report(&mut self, vmi: &Value, mut status: Value) {
         let uid = str_at(vmi, "/metadata/uid").to_string();
-        let packets: Value = status["interfaces"]
-            .as_array()
-            .map(|rows| rows.iter().map(|r| r["packets"].clone()).collect())
-            .unwrap_or_default();
+        let packets: Value =
+            status["interfaces"].as_array().map_or_default(|rows| rows.iter().map(|r| r["packets"].clone()).collect());
         let mut stable = status.clone();
         for row in stable["interfaces"].as_array_mut().into_iter().flatten() {
             if let Some(row) = row.as_object_mut() {

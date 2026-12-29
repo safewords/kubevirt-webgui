@@ -81,8 +81,8 @@ async fn fetch_head(uri: &Uri) -> Result<(u16, http::HeaderMap, Bytes), String> 
         let _ = connection.await;
     });
 
-    let path = uri.path_and_query().map(|p| p.as_str()).unwrap_or("/");
-    let authority = uri.authority().map(|a| a.as_str()).unwrap_or(&host);
+    let path = uri.path_and_query().map_or("/", http::uri::PathAndQuery::as_str);
+    let authority = uri.authority().map_or(host.as_str(), http::uri::Authority::as_str);
     let request = Request::get(path)
         .header(header::HOST, authority)
         .header(header::RANGE, format!("bytes=0-{}", HEAD_BYTES - 1))
@@ -197,7 +197,7 @@ mod tests {
         let mut headers = http::HeaderMap::new();
         headers.insert(header::CONTENT_RANGE, "bytes 0-31/123456789".parse().unwrap());
         let p = describe(206, &headers, &head);
-        assert_eq!(p, Probe { file_size: Some(123456789), virtual_size: Some(20 << 30), format: "qcow2".into() });
+        assert_eq!(p, Probe { file_size: Some(123_456_789), virtual_size: Some(20 << 30), format: "qcow2".into() });
     }
 
     #[test]
@@ -207,7 +207,7 @@ mod tests {
         let mut headers = http::HeaderMap::new();
         headers.insert(header::CONTENT_LENGTH, "8921073664".parse().unwrap());
         let p = describe(200, &headers, &head);
-        assert_eq!((p.format.as_str(), p.virtual_size), ("iso", Some(8921073664)));
+        assert_eq!((p.format.as_str(), p.virtual_size), ("iso", Some(8_921_073_664)));
     }
 
     #[test]

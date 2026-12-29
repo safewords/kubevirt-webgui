@@ -1,6 +1,6 @@
-//! Disk images: uploads from the browser into CDI DataVolumes.
+//! Disk images: uploads from the browser into CDI `DataVolumes`.
 //!
-//! Downloads from a URL need no server code — a DataVolume with an `http`
+//! Downloads from a URL need no server code — a `DataVolume` with an `http`
 //! source makes CDI fetch (and convert: qcow2, VMDK, VHD(X), compressed
 //! images) inside the cluster, created with the generic `datavolume.create`.
 //! An upload is different: the bytes are in the browser, so they travel over
@@ -44,6 +44,7 @@ const GIB: u64 = 1024 * 1024 * 1024;
 
 /// The claim size for an image of `bytes`: a tenth extra for filesystem
 /// overhead, rounded up to a whole GiB.
+#[must_use]
 pub fn claim_size(bytes: u64) -> u64 {
     let padded = bytes + bytes / 10;
     padded.div_ceil(GIB).max(1) * GIB
@@ -75,7 +76,7 @@ fn str_at<'a>(value: &'a Value, pointer: &str) -> &'a str {
     value.pointer(pointer).and_then(Value::as_str).unwrap_or_default()
 }
 
-/// Why a DataVolume's CDI pod is failing, if it is: `{ trouble: { pod, node, restarts, message, hint } | null }`.
+/// Why a `DataVolume`'s CDI pod is failing, if it is: `{ trouble: { pod, node, restarts, message, hint } | null }`.
 async fn diagnose(ctx: Ctx, p: Value) -> RpcResult {
     #[derive(Deserialize)]
     struct P {
@@ -199,7 +200,7 @@ async fn run(
         }
     };
     let settled = tokio::select! {
-        settled = datavolumes::follow(task, kube, ns, &upload.name, "DataVolume", &["UploadReady"], Duration::from_secs(15 * 60)) => settled?,
+        settled = datavolumes::follow(task, kube, ns, &upload.name, "DataVolume", &["UploadReady"], Duration::from_mins(15)) => settled?,
         reason = abandoned => return Err(RpcError::internal(reason)),
     };
     match settled {
@@ -234,7 +235,7 @@ async fn run(
                 }
             }
             UploadState::Ready { .. } | UploadState::Preparing => {
-                if waiting_since.elapsed() > Duration::from_secs(10 * 60) {
+                if waiting_since.elapsed() > Duration::from_mins(10) {
                     return Err(RpcError::new(504, "Timeout", "the browser did not start sending within 10 minutes"));
                 }
             }
@@ -246,7 +247,7 @@ async fn run(
     task.log("all bytes received by CDI; processing the image");
 
     // 4. CDI validates and converts the image.
-    datavolumes::follow(task, kube, ns, &upload.name, "DataVolume", &[], Duration::from_secs(4 * 3600)).await?;
+    datavolumes::follow(task, kube, ns, &upload.name, "DataVolume", &[], Duration::from_hours(4)).await?;
     Ok(Some(format!("image stored in {ns}/{}", upload.name)))
 }
 

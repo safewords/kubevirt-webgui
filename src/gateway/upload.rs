@@ -1,7 +1,7 @@
 //! `/ws/upload/{ticket}` — disk images uploaded from the browser, over a socket.
 //!
 //! The browser never talks to CDI. It asks the gateway to begin an upload
-//! (`upload.begin`), which creates a DataVolume with an upload source and
+//! (`upload.begin`), which creates a `DataVolume` with an upload source and
 //! returns a one-time ticket; it then streams the file over this socket, and
 //! the server streams it on to CDI's upload proxy as a single request body.
 //!
@@ -54,7 +54,7 @@ use crate::state::State;
 pub const CHUNK_SIZE: usize = 4 * 1024 * 1024;
 
 const TICKET_TTL: Duration = Duration::from_secs(120);
-const READY_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+const READY_TIMEOUT: Duration = Duration::from_mins(15);
 
 /// Where and how to reach CDI's upload proxy.
 #[derive(Debug, Clone)]
@@ -70,6 +70,7 @@ pub struct UploadConfig {
 }
 
 impl UploadConfig {
+    #[must_use]
     pub fn from_env() -> Self {
         let env = rainier_framework::config::Env::load_or_default(".env");
         let read = |key: &str| {
@@ -106,7 +107,7 @@ pub enum UploadState {
     Failed(String),
 }
 
-/// One upload: the DataVolume being filled and who is filling it.
+/// One upload: the `DataVolume` being filled and who is filling it.
 pub struct UploadSession {
     pub namespace: String,
     pub name: String,
@@ -117,6 +118,7 @@ pub struct UploadSession {
 }
 
 impl UploadSession {
+    #[must_use]
     pub fn new(namespace: &str, name: &str, size: u64, user: &str, kube: Kube) -> Arc<Self> {
         Arc::new(Self {
             namespace: namespace.into(),
@@ -132,10 +134,12 @@ impl UploadSession {
         self.state.send_replace(state);
     }
 
+    #[must_use]
     pub fn state(&self) -> UploadState {
         self.state.borrow().clone()
     }
 
+    #[must_use]
     pub fn watch(&self) -> watch::Receiver<UploadState> {
         self.state.subscribe()
     }
@@ -228,22 +232,21 @@ impl Upstream {
 /// The CA that signs the upload proxy's certificate: from a file, or CDI's
 /// signer bundle (readable by cluster admins).
 async fn trust_anchors(config: &UploadConfig, kube: &Kube) -> Vec<CertificateDer<'static>> {
-    let pem = match &config.ca_file {
-        Some(file) => std::fs::read(file).ok(),
-        None => {
-            let path = ResourceRef::new("v1", "configmaps")
-                .ns(&config.cdi_namespace)
-                .named("cdi-uploadproxy-signer-bundle")
-                .path();
-            match path {
-                Ok(path) => kube.get(&path).await.ok().and_then(|cm| {
-                    cm.pointer("/data/ca-bundle.crt").and_then(Value::as_str).map(|s| s.as_bytes().to_vec())
-                }),
-                Err(_) => None,
-            }
+    let pem = if let Some(file) = &config.ca_file {
+        std::fs::read(file).ok()
+    } else {
+        let path = ResourceRef::new("v1", "configmaps")
+            .ns(&config.cdi_namespace)
+            .named("cdi-uploadproxy-signer-bundle")
+            .path();
+        match path {
+            Ok(path) => kube.get(&path).await.ok().and_then(|cm| {
+                cm.pointer("/data/ca-bundle.crt").and_then(Value::as_str).map(|s| s.as_bytes().to_vec())
+            }),
+            Err(_) => None,
         }
     };
-    pem.map(|pem| CertificateDer::pem_slice_iter(&pem).filter_map(Result::ok).collect()).unwrap_or_default()
+    pem.map_or_default(|pem| CertificateDer::pem_slice_iter(&pem).filter_map(Result::ok).collect())
 }
 
 mod insecure {
@@ -325,52 +328,49 @@ pub async fn open_upstream(
     token: &str,
     content_length: Option<u64>,
 ) -> Result<Upstream, String> {
-    let (io, host, route): (Box<dyn Io>, String, String) = match &config.proxy_url {
-        Some(url) => {
-            let uri: http::Uri = url.parse().map_err(|e| format!("CDI_UPLOAD_PROXY_URL is not a URL: {e}"))?;
-            let host = uri.host().ok_or("CDI_UPLOAD_PROXY_URL has no host")?.to_string();
-            let port = uri.port_u16().unwrap_or(443);
-            let tcp = tokio::net::TcpStream::connect((host.as_str(), port))
-                .await
-                .map_err(|e| format!("could not reach the upload proxy at {host}:{port}: {e}"))?;
-            let route = format!("directly at {host}:{port}");
-            (Box::new(tcp), host, route)
-        }
-        None => {
-            let namespace = &config.cdi_namespace;
-            let pods = kube
-                .get(&with_query(
-                    &ResourceRef::new("v1", "pods").ns(namespace).path().map_err(|e| e.message)?,
-                    &[("labelSelector", Some("cdi.kubevirt.io=cdi-uploadproxy".into()))],
-                ))
-                .await
-                .map_err(|e| format!("could not find CDI's upload proxy in `{namespace}`: {} — run the GUI in the cluster or set CDI_UPLOAD_PROXY_URL", e.message))?;
-            let pod = pods
-                .get("items")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .find(|p| p.pointer("/status/phase").and_then(Value::as_str) == Some("Running"))
-                .and_then(|p| p.pointer("/metadata/name").and_then(Value::as_str))
-                .ok_or_else(|| format!("no running cdi-uploadproxy pod in `{namespace}`"))?
-                .to_string();
+    let (io, host, route): (Box<dyn Io>, String, String) = if let Some(url) = &config.proxy_url {
+        let uri: http::Uri = url.parse().map_err(|e| format!("CDI_UPLOAD_PROXY_URL is not a URL: {e}"))?;
+        let host = uri.host().ok_or("CDI_UPLOAD_PROXY_URL has no host")?.to_string();
+        let port = uri.port_u16().unwrap_or(443);
+        let tcp = tokio::net::TcpStream::connect((host.as_str(), port))
+            .await
+            .map_err(|e| format!("could not reach the upload proxy at {host}:{port}: {e}"))?;
+        let route = format!("directly at {host}:{port}");
+        (Box::new(tcp), host, route)
+    } else {
+        let namespace = &config.cdi_namespace;
+        let pods = kube
+            .get(&with_query(
+                &ResourceRef::new("v1", "pods").ns(namespace).path().map_err(|e| e.message)?,
+                &[("labelSelector", Some("cdi.kubevirt.io=cdi-uploadproxy".into()))],
+            ))
+            .await
+            .map_err(|e| format!("could not find CDI's upload proxy in `{namespace}`: {} — run the GUI in the cluster or set CDI_UPLOAD_PROXY_URL", e.message))?;
+        let pod = pods
+            .get("items")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .find(|p| p.pointer("/status/phase").and_then(Value::as_str) == Some("Running"))
+            .and_then(|p| p.pointer("/metadata/name").and_then(Value::as_str))
+            .ok_or_else(|| format!("no running cdi-uploadproxy pod in `{namespace}`"))?
+            .to_string();
 
-            let api: kube::Api<k8s_openapi::api::core::v1::Pod> = kube::Api::namespaced(kube.client(), namespace);
-            let mut forwarder = api
-                .portforward(&pod, &[8443])
-                .await
-                .map_err(|e| format!("could not port-forward to {namespace}/{pod}: {e} — set CDI_UPLOAD_PROXY_URL if you may not port-forward in `{namespace}`"))?;
-            let stream = forwarder.take_stream(8443).ok_or("the port-forward produced no stream")?;
-            // The forwarder's own task must outlive the stream.
-            tokio::spawn(async move {
-                let _ = forwarder.join().await;
-            });
-            (
-                Box::new(stream),
-                format!("cdi-uploadproxy.{namespace}.svc"),
-                format!("via a port-forward to {namespace}/{pod}"),
-            )
-        }
+        let api: kube::Api<k8s_openapi::api::core::v1::Pod> = kube::Api::namespaced(kube.client(), namespace);
+        let mut forwarder = api
+            .portforward(&pod, &[8443])
+            .await
+            .map_err(|e| format!("could not port-forward to {namespace}/{pod}: {e} — set CDI_UPLOAD_PROXY_URL if you may not port-forward in `{namespace}`"))?;
+        let stream = forwarder.take_stream(8443).ok_or("the port-forward produced no stream")?;
+        // The forwarder's own task must outlive the stream.
+        tokio::spawn(async move {
+            let _ = forwarder.join().await;
+        });
+        (
+            Box::new(stream),
+            format!("cdi-uploadproxy.{namespace}.svc"),
+            format!("via a port-forward to {namespace}/{pod}"),
+        )
     };
 
     let anchors = trust_anchors(config, kube).await;
@@ -408,7 +408,7 @@ pub async fn open_upstream(
     let response = tokio::spawn(async move {
         let response = sender.send_request(request).await.map_err(|e| format!("the upload request failed: {e}"))?;
         let status = response.status().as_u16();
-        let body = response.into_body().collect().await.map(|b| b.to_bytes()).unwrap_or_default();
+        let body = response.into_body().collect().await.map_or_default(http_body_util::Collected::to_bytes);
         Ok((status, String::from_utf8_lossy(&body).chars().take(500).collect()))
     });
 
@@ -555,11 +555,11 @@ impl WebSocketHandler for UploadProxy {
                     .and_then(|v| v.get("done").and_then(Value::as_bool))
                     .unwrap_or(false);
                 if done {
-                    if active.received != active.session.size {
+                    if active.received == active.session.size {
+                        finish(socket, &mut active).await;
+                    } else {
                         let (received, size, session) = (active.received, active.session.size, active.session.clone());
                         fail(socket, &session, &format!("the upload ended after {received} of {size} bytes"));
-                    } else {
-                        finish(socket, &mut active).await;
                     }
                 }
             }

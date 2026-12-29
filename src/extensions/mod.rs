@@ -23,6 +23,7 @@ pub mod storage;
 use crate::rpc::{Extension, Registry};
 
 /// The extensions compiled into this build.
+#[must_use]
 pub fn builtin() -> Vec<Box<dyn Extension>> {
     vec![
         Box::new(core::Core),

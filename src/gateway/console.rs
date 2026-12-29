@@ -4,7 +4,7 @@
 //! asks for a console over the authenticated gateway (`console.ticket`), gets
 //! a one-time ticket that expires within a minute, and opens a raw byte socket
 //! with it. The ticket carries the user's client, so the upstream connection
-//! to KubeVirt's `vnc` or `console` subresource is made as that user.
+//! to `KubeVirt`'s `vnc` or `console` subresource is made as that user.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -45,6 +45,7 @@ pub struct ConsoleTickets {
 }
 
 impl ConsoleTickets {
+    #[must_use]
     pub fn new(ttl: Duration) -> Self {
         Self { ttl, tickets: Mutex::new(HashMap::new()) }
     }

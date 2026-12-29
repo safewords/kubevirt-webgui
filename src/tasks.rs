@@ -60,15 +60,18 @@ pub struct Progress {
 }
 
 impl Progress {
+    #[must_use]
     pub fn bytes(done: u64, total: Option<u64>) -> Self {
         Self { done, total, unit: "bytes".into(), ..Default::default() }
     }
 
+    #[must_use]
     pub fn rate(mut self, rate: Option<f64>) -> Self {
         self.rate = rate;
         self
     }
 
+    #[must_use]
     pub fn detail(mut self, detail: impl Into<String>) -> Self {
         self.detail = Some(detail.into());
         self
@@ -141,6 +144,7 @@ pub struct TaskHandle {
 }
 
 impl TaskHandle {
+    #[must_use]
     pub fn id(&self) -> String {
         self.entry.info.lock().unwrap().id.clone()
     }
