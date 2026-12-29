@@ -72,7 +72,7 @@ pub fn origin_allowed(state: &State, request: &Request) -> bool {
     allowed
 }
 
-fn error_frame(id: &Option<String>, error: &RpcError) -> Value {
+fn error_frame(id: Option<&str>, error: &RpcError) -> Value {
     json!({ "id": id, "op": "error", "error": error })
 }
 
@@ -115,14 +115,14 @@ impl WebSocketHandler for Gateway {
         };
 
         if text.len() > self.state.settings.max_frame_bytes {
-            conn.send(&error_frame(&None, &RpcError::bad_request("frame too large")));
+            conn.send(&error_frame(None, &RpcError::bad_request("frame too large")));
             return Ok(());
         }
 
         let frame: Inbound = match serde_json::from_str(&text) {
             Ok(frame) => frame,
             Err(e) => {
-                conn.send(&error_frame(&None, &RpcError::bad_request(format!("malformed frame: {e}"))));
+                conn.send(&error_frame(None, &RpcError::bad_request(format!("malformed frame: {e}"))));
                 return Ok(());
             }
         };
@@ -135,7 +135,7 @@ impl WebSocketHandler for Gateway {
             }
             "call" => {
                 let Some(method) = frame.method else {
-                    conn.send(&error_frame(&frame.id, &RpcError::bad_request("`method` is required")));
+                    conn.send(&error_frame(frame.id.as_deref(), &RpcError::bad_request("`method` is required")));
                     return Ok(());
                 };
                 let id = frame.id;
@@ -152,13 +152,16 @@ impl WebSocketHandler for Gateway {
                     );
                     match outcome {
                         Ok(result) => conn.send(&json!({ "id": id, "op": "result", "result": result })),
-                        Err(error) => conn.send(&error_frame(&id, &error)),
+                        Err(error) => conn.send(&error_frame(id.as_deref(), &error)),
                     };
                 });
             }
             "subscribe" => {
                 let (Some(id), Some(topic)) = (frame.id.clone(), frame.topic) else {
-                    conn.send(&error_frame(&frame.id, &RpcError::bad_request("`id` and `topic` are required")));
+                    conn.send(&error_frame(
+                        frame.id.as_deref(),
+                        &RpcError::bad_request("`id` and `topic` are required"),
+                    ));
                     return Ok(());
                 };
                 let sink = Sink::new(id.clone(), conn.clone());
@@ -186,7 +189,7 @@ impl WebSocketHandler for Gateway {
                 }
             }
             other => {
-                conn.send(&error_frame(&frame.id, &RpcError::bad_request(format!("unknown op: {other}"))));
+                conn.send(&error_frame(frame.id.as_deref(), &RpcError::bad_request(format!("unknown op: {other}"))));
             }
         }
         Ok(())

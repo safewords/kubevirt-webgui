@@ -1,11 +1,11 @@
 //! Live-migration progress: how much guest memory has crossed, how fast, and
 //! how fast the guest is dirtying it again.
 //!
-//! KubeVirt keeps none of this on its objects. The virt-handler on the source
+//! `KubeVirt` keeps none of this on its objects. The virt-handler on the source
 //! node samples libvirt's job info every five seconds while a migration runs
 //! and publishes it as `kubevirt_vmi_migration_*` metrics. Those are read here
 //! through the API server's pod proxy, as the user — so seeing progress needs
-//! `get pods/proxy` in KubeVirt's namespace; without it a migration still
+//! `get pods/proxy` in `KubeVirt`'s namespace; without it a migration still
 //! works, it simply shows no figures.
 
 use std::time::Duration;
@@ -46,16 +46,19 @@ pub struct Transfer {
 
 impl Transfer {
     /// Bytes of `total` no longer outstanding.
+    #[must_use]
     pub fn done(&self) -> Option<u64> {
         Some(self.total?.saturating_sub(self.remaining?))
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.total.is_none() && self.processed.is_none() && self.remaining.is_none()
     }
 }
 
 /// Parse virt-handler's metrics for one VMI, keeping the newest sample of each.
+#[must_use]
 pub fn parse_transfer(metrics: &str, namespace: &str, vmi: &str) -> Transfer {
     let mut transfer = Transfer::default();
     let mut newest: std::collections::HashMap<&str, i64> = Default::default();
@@ -147,7 +150,7 @@ impl HandlerMetrics {
     }
 }
 
-/// The namespace KubeVirt is installed in: its CR's, when the user may list
+/// The namespace `KubeVirt` is installed in: its CR's, when the user may list
 /// it, or the conventional `kubevirt`.
 async fn kubevirt_namespace(kube: &Kube) -> String {
     kube.get("/apis/kubevirt.io/v1/kubevirts")
@@ -180,6 +183,7 @@ impl Default for TaskReporter {
 }
 
 impl TaskReporter {
+    #[must_use]
     pub fn new() -> Self {
         Self { metrics: None, unavailable: false, last_logged_quarter: 0, reported: false }
     }

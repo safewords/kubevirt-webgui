@@ -108,10 +108,12 @@ pub struct Output {
 }
 
 impl Output {
+    #[must_use]
     pub fn ok(&self) -> bool {
         self.status == Some(0)
     }
 
+    #[must_use]
     pub fn stdout_text(&self) -> String {
         String::from_utf8_lossy(&self.stdout).into_owned()
     }
@@ -143,9 +145,11 @@ impl Ssh {
         let result = match auth {
             Auth::Password(password) => handle.authenticate_password(user.clone(), password.expose_secret()).await,
             Auth::Key { pem, passphrase } => {
-                let key =
-                    russh::keys::decode_secret_key(pem.expose_secret(), passphrase.as_ref().map(|p| p.expose_secret()))
-                        .map_err(|e| format!("the private key could not be read: {e}"))?;
+                let key = russh::keys::decode_secret_key(
+                    pem.expose_secret(),
+                    passphrase.as_ref().map(secrecy::ExposeSecret::expose_secret),
+                )
+                .map_err(|e| format!("the private key could not be read: {e}"))?;
                 let hash = handle.best_supported_rsa_hash().await.map_err(|e| e.to_string())?.flatten();
                 handle.authenticate_publickey(user.clone(), PrivateKeyWithHashAlg::new(Arc::new(key), hash)).await
             }
@@ -196,6 +200,7 @@ impl Ssh {
 }
 
 /// `value` as one word for a POSIX shell.
+#[must_use]
 pub fn quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', r"'\''"))
 }

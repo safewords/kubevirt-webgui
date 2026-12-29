@@ -54,6 +54,7 @@ impl ApiError {
         Self::new(502, "ServiceUnavailable", message)
     }
 
+    #[must_use]
     pub fn is_not_found(&self) -> bool {
         self.status == 404
     }
@@ -65,14 +66,12 @@ impl ApiError {
             .and_then(|v| v.get("reason"))
             .and_then(Value::as_str)
             .filter(|r| !r.is_empty())
-            .map(String::from)
-            .unwrap_or_else(|| status.canonical_reason().unwrap_or("Unknown").replace(' ', ""));
+            .map_or_else(|| status.canonical_reason().unwrap_or("Unknown").replace(' ', ""), String::from);
         let message = parsed
             .as_ref()
             .and_then(|v| v.get("message"))
             .and_then(Value::as_str)
-            .map(String::from)
-            .unwrap_or_else(|| String::from_utf8_lossy(body).trim().chars().take(500).collect());
+            .map_or_else(|| String::from_utf8_lossy(body).trim().chars().take(500).collect(), String::from);
         Self::new(status.as_u16(), reason, message)
     }
 }
@@ -81,7 +80,7 @@ impl ApiError {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Credential {
-    /// A bearer token: a ServiceAccount token, or an OIDC ID token.
+    /// A bearer token: a `ServiceAccount` token, or an OIDC ID token.
     Token { token: String },
     /// The server's own kubeconfig identity (single-user installs only).
     Server,
@@ -118,7 +117,7 @@ pub struct Cluster {
     pub discovery: discovery::DiscoveryCache,
 }
 
-const CLIENT_IDLE: Duration = Duration::from_secs(15 * 60);
+const CLIENT_IDLE: Duration = Duration::from_mins(15);
 
 impl Cluster {
     /// Load the cluster's address and trust from in-cluster configuration or a
@@ -209,6 +208,7 @@ pub struct Kube {
 
 impl Kube {
     /// The underlying client, for the typed kube-rs APIs (port-forwarding).
+    #[must_use]
     pub fn client(&self) -> kube::Client {
         self.client.clone()
     }
@@ -306,7 +306,7 @@ impl Kube {
         let response = self.send(Method::GET, path, None, "application/json").await?;
         let status = response.status();
         if !status.is_success() {
-            let bytes = response.into_body().collect().await.map(|b| b.to_bytes()).unwrap_or_default();
+            let bytes = response.into_body().collect().await.map_or_default(http_body_util::Collected::to_bytes);
             return Err(ApiError::from_response(status, &bytes));
         }
 
@@ -356,7 +356,7 @@ impl Kube {
     ///
     /// Written out rather than delegated to `kube::Client::connect`, which
     /// only negotiates the `vN.channel.k8s.io` protocols used by exec and
-    /// attach. KubeVirt's `vnc` and `console` speak `plain.kubevirt.io`.
+    /// attach. `KubeVirt`'s `vnc` and `console` speak `plain.kubevirt.io`.
     pub async fn websocket(
         &self,
         path: &str,
@@ -385,7 +385,7 @@ impl Kube {
 
         if response.status() != StatusCode::SWITCHING_PROTOCOLS {
             let status = response.status();
-            let bytes = response.into_body().collect().await.map(|b| b.to_bytes()).unwrap_or_default();
+            let bytes = response.into_body().collect().await.map_or_default(http_body_util::Collected::to_bytes);
             return Err(ApiError::from_response(status, &bytes));
         }
 

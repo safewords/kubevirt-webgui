@@ -11,9 +11,9 @@
 //! proxmox.disconnect { session }
 //! ```
 //!
-//! The browser maps the Proxmox configuration to a VirtualMachine (the person
+//! The browser maps the Proxmox configuration to a `VirtualMachine` (the person
 //! reviews and edits it); the import task creates that VM with an upload
-//! DataVolume per disk and streams each disk into it. See [`crate::proxmox`].
+//! `DataVolume` per disk and streams each disk into it. See [`crate::proxmox`].
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -62,7 +62,7 @@ impl Extension for Proxmox {
     }
 }
 
-const SESSION_IDLE: Duration = Duration::from_secs(30 * 60);
+const SESSION_IDLE: Duration = Duration::from_mins(30);
 const OUTPUT_LIMIT: usize = 16 * 1024 * 1024;
 const MARK: &str = "@@kubevirt-webgui@@";
 
@@ -264,7 +264,7 @@ async fn vms(ctx: Ctx, p: Value) -> RpcResult {
                 "cpus": r["maxcpu"],
                 "memoryBytes": r["maxmem"],
                 "diskBytes": r["maxdisk"],
-                "tags": r["tags"].as_str().map(|t| t.split(';').filter(|s| !s.is_empty()).collect::<Vec<_>>()).unwrap_or_default(),
+                "tags": r["tags"].as_str().map_or_default(|t| t.split(';').filter(|s| !s.is_empty()).collect::<Vec<_>>()),
                 "lock": r["lock"],
             })
         })
@@ -385,6 +385,7 @@ const ZSTD_RAW_BLOCK_4K: &str = r"\050\265\057\375\140\000\017\001\200\000";
 /// the VM's own node, through the cluster's root SSH when that is not the node
 /// signed in to. With zstd the first 4 KiB go out as a raw-block frame of
 /// their own ([`ZSTD_RAW_BLOCK_4K`]); concatenated frames decode as one stream.
+#[must_use]
 pub fn export_command(volid: &str, hop: Option<(&str, &str)>) -> String {
     let volume = quote(volid);
     let inner = format!(
@@ -411,6 +412,7 @@ pvesm export {volume} raw+size - --with-snapshots 0 2> >(grep -v -e ' copied, ' 
 }
 
 /// The byte count in a `dd status=progress` line, if it is one.
+#[must_use]
 pub fn dd_bytes(line: &str) -> Option<u64> {
     let line = line.trim();
     let (number, rest) = line.split_once(' ')?;
@@ -716,7 +718,7 @@ async fn copy_disk(
     task.log(format!(
         "{label}: {} → DataVolume {dv}{}",
         job.volid,
-        job.size.map(|s| format!(", {:.2} GiB", s as f64 / GIB)).unwrap_or_default()
+        job.size.map_or_default(|s| format!(", {:.2} GiB", s as f64 / GIB))
     ));
     // KubeVirt creates a template's DataVolume a moment after the VM.
     let dv_path = ResourceRef::new("cdi.kubevirt.io/v1beta1", "datavolumes").ns(ns).named(dv).path()?;
@@ -725,7 +727,7 @@ async fn copy_disk(
         match kube.get(&dv_path).await {
             Ok(_) => break,
             Err(e) if e.is_not_found() && waiting.elapsed() < Duration::from_secs(120) => {
-                tokio::time::sleep(Duration::from_secs(2)).await
+                tokio::time::sleep(Duration::from_secs(2)).await;
             }
             Err(e) if e.is_not_found() => {
                 return Err(RpcError::internal(format!("KubeVirt did not create DataVolume {dv} within two minutes")));
@@ -733,7 +735,7 @@ async fn copy_disk(
             Err(e) => return Err(e.into()),
         }
     }
-    match datavolumes::follow(task, kube, ns, dv, &format!("disk {dv}"), &["UploadReady"], Duration::from_secs(15 * 60))
+    match datavolumes::follow(task, kube, ns, dv, &format!("disk {dv}"), &["UploadReady"], Duration::from_mins(15))
         .await?
     {
         Settled::Reached(_) => {}
@@ -754,7 +756,7 @@ async fn copy_disk(
         Progress::bytes(copied_before + raw, (total > 0).then_some(total))
             .detail(format!("{label}: CDI is finishing the disk")),
     );
-    datavolumes::follow(task, kube, ns, dv, &format!("disk {dv}"), &[], Duration::from_secs(4 * 3600)).await?;
+    datavolumes::follow(task, kube, ns, dv, &format!("disk {dv}"), &[], Duration::from_hours(4)).await?;
     Ok(raw)
 }
 
@@ -833,7 +835,7 @@ async fn pump(
                                     "{label}: {}% ({:.2} GiB){}",
                                     tenth * 10,
                                     raw as f64 / GIB,
-                                    rate.map(|r| format!(" at {:.0} MiB/s", r / (1024.0 * 1024.0))).unwrap_or_default()
+                                    rate.map_or_default(|r| format!(" at {:.0} MiB/s", r / (1024.0 * 1024.0)))
                                 ));
                             }
                         }
@@ -888,7 +890,7 @@ async fn pump(
         upstream.abort().await;
         return Err(pve_error(format!("{label}: Proxmox sent {raw} bytes of {}, expected {size}", job.volid)));
     }
-    upstream.finish(Duration::from_secs(15 * 60)).await.map_err(|e| RpcError::internal(format!("{label}: {e}")))?;
+    upstream.finish(Duration::from_mins(15)).await.map_err(|e| RpcError::internal(format!("{label}: {e}")))?;
     task.log(format!(
         "{label}: {:.2} GiB read, {:.2} GiB on the wire ({:.0}%)",
         raw as f64 / GIB,

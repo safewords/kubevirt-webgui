@@ -1,7 +1,7 @@
 //! Signing in with the cluster's own authentication.
 //!
 //! There is no user database. A person proves who they are with a credential
-//! the API server already accepts — a ServiceAccount token or an OIDC ID token
+//! the API server already accepts — a `ServiceAccount` token or an OIDC ID token
 //! — and the API server tells us who that is (`SelfSubjectReview`). From then
 //! on every request is made with that credential, so Kubernetes RBAC is the
 //! only authorisation there is.
@@ -30,7 +30,7 @@ pub struct UserInfo {
     pub uid: String,
     #[serde(default)]
     pub groups: Vec<String>,
-    /// The namespace a ServiceAccount token belongs to, when it is one — the
+    /// The namespace a `ServiceAccount` token belongs to, when it is one — the
     /// natural place to start for a user who cannot list namespaces.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home_namespace: Option<String>,
@@ -54,6 +54,7 @@ pub struct Session {
 }
 
 impl Session {
+    #[must_use]
     pub fn expired(&self) -> bool {
         chrono::Utc::now().timestamp() >= self.expires
     }
@@ -79,7 +80,7 @@ impl Auth {
     fn crypt(&self) -> Result<&Encryption, ApiError> {
         self.crypt
             .get()
-            .map(|c| c.as_ref())
+            .map(std::convert::AsRef::as_ref)
             .ok_or_else(|| ApiError::new(503, "ServiceUnavailable", "the server is still starting"))
     }
 
@@ -159,8 +160,7 @@ async fn whoami(kube: &Kube, credential: &Credential) -> Result<UserInfo, ApiErr
                 groups: info
                     .get("groups")
                     .and_then(Value::as_array)
-                    .map(|g| g.iter().filter_map(Value::as_str).map(String::from).collect())
-                    .unwrap_or_default(),
+                    .map_or_default(|g| g.iter().filter_map(Value::as_str).map(String::from).collect()),
                 home_namespace: None,
             }
         }

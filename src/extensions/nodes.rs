@@ -44,6 +44,7 @@ fn node_target(name: &str) -> TaskTarget {
     TaskTarget { kind: "Node".into(), namespace: None, name: name.into() }
 }
 
+#[allow(clippy::unused_async, reason = "called as the other operations are")]
 async fn cordon(ctx: Ctx, p: Value, unschedulable: bool) -> RpcResult {
     let p: NodeParams = params(p)?;
     segment("name", &p.name)?;
@@ -127,9 +128,8 @@ async fn drain(ctx: Ctx, p: Value) -> RpcResult {
                 }
                 other => {
                     stuck += 1;
-                    let reason = other
-                        .map(|c| str_at(&c, "/message").to_string())
-                        .unwrap_or_else(|| "not live-migratable".into());
+                    let reason =
+                        other.map_or_else(|| "not live-migratable".into(), |c| str_at(&c, "/message").to_string());
                     task.log(format!("{ns}/{name}: cannot live-migrate ({reason})"));
                 }
             }
@@ -138,7 +138,7 @@ async fn drain(ctx: Ctx, p: Value) -> RpcResult {
         let started = Instant::now();
         let mut pending = migrations;
         while !pending.is_empty() {
-            if started.elapsed() > Duration::from_secs(3 * 3600) {
+            if started.elapsed() > Duration::from_hours(3) {
                 return Err(RpcError::new(504, "Timeout", "migrations did not finish within 3 hours"));
             }
             tokio::time::sleep(Duration::from_secs(3)).await;

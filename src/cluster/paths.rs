@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use super::ApiError;
 
 /// Whether `segment` is safe to place in an API path.
+#[must_use]
 pub fn valid_segment(segment: &str) -> bool {
     !segment.is_empty()
         && segment.len() <= 253
@@ -44,23 +45,27 @@ pub struct ResourceRef {
 
 impl ResourceRef {
     /// A reference into a group/version.
+    #[must_use]
     pub fn new(api_version: &str, resource: &str) -> Self {
         Self { api_version: api_version.into(), resource: resource.into(), ..Default::default() }
     }
 
     /// In this namespace.
+    #[must_use]
     pub fn ns(mut self, namespace: impl Into<String>) -> Self {
         self.namespace = Some(namespace.into());
         self
     }
 
     /// This object.
+    #[must_use]
     pub fn named(mut self, name: impl Into<String>) -> Self {
         self.name = Some(name.into());
         self
     }
 
     /// This subresource of the object.
+    #[must_use]
     pub fn subresource(mut self, subresource: impl Into<String>) -> Self {
         self.subresource = Some(subresource.into());
         self
@@ -105,6 +110,7 @@ pub fn api_base(api_version: &str) -> Result<String, ApiError> {
 }
 
 /// Append query parameters, encoded.
+#[must_use]
 pub fn with_query(path: &str, params: &[(&str, Option<String>)]) -> String {
     let query: Vec<String> = params
         .iter()

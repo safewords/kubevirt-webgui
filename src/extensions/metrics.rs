@@ -39,8 +39,7 @@ fn usage(object: &Value) -> (f64, f64, i64) {
         .get("timestamp")
         .and_then(Value::as_str)
         .and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())
-        .map(|t| t.timestamp_millis())
-        .unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
+        .map_or_else(|| chrono::Utc::now().timestamp_millis(), |t| t.timestamp_millis());
 
     if let Some(usage) = object.get("usage") {
         return (quantity(usage["cpu"].as_str().unwrap_or("0")), quantity(usage["memory"].as_str().unwrap_or("0")), ts);

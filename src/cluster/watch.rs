@@ -48,25 +48,26 @@ pub async fn run(kube: Kube, params: WatchParams, emit: impl Fn(Value) -> bool +
 
     let mut failures = 0u32;
     loop {
-        let (items, mut version) = match list(&kube, &path, &params.label_selector, &field_selector).await {
-            Ok(listed) => listed,
-            Err(e) if e.status == 403 || e.status == 404 || e.status == 400 => return Err(e),
-            Err(e) => {
-                failures += 1;
-                if !emit(json!({ "type": "ERROR", "error": e })) {
-                    return Ok(());
+        let (items, mut version) =
+            match list(&kube, &path, params.label_selector.as_deref(), field_selector.as_deref()).await {
+                Ok(listed) => listed,
+                Err(e) if e.status == 403 || e.status == 404 || e.status == 400 => return Err(e),
+                Err(e) => {
+                    failures += 1;
+                    if !emit(json!({ "type": "ERROR", "error": e })) {
+                        return Ok(());
+                    }
+                    tokio::time::sleep(backoff(failures)).await;
+                    continue;
                 }
-                tokio::time::sleep(backoff(failures)).await;
-                continue;
-            }
-        };
+            };
 
         if !emit(json!({ "type": "SYNC", "items": items, "resourceVersion": version })) {
             return Ok(());
         }
 
-        match watch(&kube, &path, &params, &field_selector, &mut version, &emit, &mut failures).await {
-            Ok(Outcome::Relist) => continue,
+        match watch(&kube, &path, &params, field_selector.as_deref(), &mut version, &emit, &mut failures).await {
+            Ok(Outcome::Relist) => {}
             Ok(Outcome::Stop) => return Ok(()),
             Err(e) => return Err(e),
         }
@@ -80,8 +81,8 @@ fn backoff(failures: u32) -> Duration {
 async fn list(
     kube: &Kube,
     path: &str,
-    label_selector: &Option<String>,
-    field_selector: &Option<String>,
+    label_selector: Option<&str>,
+    field_selector: Option<&str>,
 ) -> Result<(Vec<Value>, String), ApiError> {
     let mut items = Vec::new();
     let mut continue_token: Option<String> = None;
@@ -89,8 +90,8 @@ async fn list(
         let url = with_query(
             path,
             &[
-                ("labelSelector", label_selector.clone()),
-                ("fieldSelector", field_selector.clone()),
+                ("labelSelector", label_selector.map(str::to_string)),
+                ("fieldSelector", field_selector.map(str::to_string)),
                 ("limit", Some("500".into())),
                 ("continue", continue_token.clone()),
             ],
@@ -124,7 +125,7 @@ async fn watch(
     kube: &Kube,
     path: &str,
     params: &WatchParams,
-    field_selector: &Option<String>,
+    field_selector: Option<&str>,
     version: &mut String,
     emit: &(impl Fn(Value) -> bool + Send + Sync),
     failures: &mut u32,
@@ -138,7 +139,7 @@ async fn watch(
                 ("timeoutSeconds", Some("240".into())),
                 ("resourceVersion", Some(version.clone())),
                 ("labelSelector", params.label_selector.clone()),
-                ("fieldSelector", field_selector.clone()),
+                ("fieldSelector", field_selector.map(str::to_string)),
             ],
         );
 
@@ -154,11 +155,8 @@ async fn watch(
         };
 
         while let Some(event) = stream.next().await {
-            let event = match event {
-                Ok(event) => event,
-                // A broken stream resumes from the last version seen.
-                Err(_) => break,
-            };
+            // A broken stream resumes from the last version seen.
+            let Ok(event) = event else { break };
             *failures = 0;
 
             let kind = event.get("type").and_then(Value::as_str).unwrap_or_default().to_string();

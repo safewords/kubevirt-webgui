@@ -39,7 +39,7 @@ use tokio::net::TcpStream;
 
 const TIMEOUT: Duration = Duration::from_secs(15);
 /// Dashboard tokens last eight hours by default; renew well before.
-const TOKEN_TTL: Duration = Duration::from_secs(6 * 3600);
+const TOKEN_TTL: Duration = Duration::from_hours(6);
 const ACCEPT: &str = "application/vnd.ceph.api.v1.0+json";
 const MAX_BODY: usize = 32 * 1024 * 1024;
 
@@ -54,10 +54,11 @@ pub struct DashboardConfig {
 impl DashboardConfig {
     /// Parse a fingerprint as printed by `openssl x509 -fingerprint -sha256`
     /// (colon-separated) or as bare hex.
+    #[must_use]
     pub fn parse_fingerprint(text: &str) -> Option<[u8; 32]> {
         // "sha256 Fingerprint=AA:BB:…": only what follows the last '='.
         let value = text.rsplit('=').next().unwrap_or(text);
-        let hex: String = value.chars().filter(|c| c.is_ascii_hexdigit()).collect();
+        let hex: String = value.chars().filter(char::is_ascii_hexdigit).collect();
         let bytes = hex::decode(hex).ok()?;
         bytes.try_into().ok()
     }
@@ -187,7 +188,7 @@ async fn request(
         tokio::spawn(async move {
             let _ = connection.await;
         });
-        let payload = body.map(|b| serde_json::to_vec(&b).unwrap_or_default()).unwrap_or_default();
+        let payload = body.map_or_default(|b| serde_json::to_vec(&b).unwrap_or_default());
         let mut builder = Request::builder()
             .method(method)
             .uri(path)
@@ -228,9 +229,10 @@ async fn request(
         if (200..300).contains(&status) {
             Ok(value)
         } else {
-            let message = value.get("detail").and_then(Value::as_str).map(String::from).unwrap_or_else(|| {
-                value.as_str().map(|s| s.chars().take(300).collect()).unwrap_or_else(|| value.to_string())
-            });
+            let message = value.get("detail").and_then(Value::as_str).map_or_else(
+                || value.as_str().map_or_else(|| value.to_string(), |s| s.chars().take(300).collect()),
+                String::from,
+            );
             Err(ApiError { status: Some(status), message })
         }
     };
@@ -242,16 +244,15 @@ fn tls(pin: Option<[u8; 32]>) -> Result<Arc<rustls::ClientConfig>, ApiError> {
     let builder = rustls::ClientConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()
         .map_err(|e| err(format!("TLS setup failed: {e}")))?;
-    let config = match pin {
-        Some(fingerprint) => builder
+    let config = if let Some(fingerprint) = pin {
+        builder
             .dangerous()
             .with_custom_certificate_verifier(Arc::new(Pinned { fingerprint, provider }))
-            .with_no_client_auth(),
-        None => {
-            let mut roots = rustls::RootCertStore::empty();
-            roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-            builder.with_root_certificates(roots).with_no_client_auth()
-        }
+            .with_no_client_auth()
+    } else {
+        let mut roots = rustls::RootCertStore::empty();
+        roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        builder.with_root_certificates(roots).with_no_client_auth()
     };
     Ok(Arc::new(config))
 }

@@ -303,7 +303,8 @@ async fn fetch(url: &str) -> Result<String, String> {
         tokio::spawn(async move {
             let _ = connection.await;
         });
-        let path = uri.path_and_query().map(|p| p.as_str()).filter(|p| *p != "/").unwrap_or("/metrics");
+        let path =
+            uri.path_and_query().map(http::uri::PathAndQuery::as_str).filter(|p| *p != "/").unwrap_or("/metrics");
         let request = Request::get(path)
             .header(header::HOST, format!("{host}:{port}"))
             .header(header::USER_AGENT, concat!("kubevirt-webgui/", env!("CARGO_PKG_VERSION")))
@@ -556,83 +557,6 @@ fn summarize(m: &HashMap<String, Vec<Sample>>) -> Value {
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const SAMPLE: &str = r#"
-# HELP ceph_health_status Cluster health status
-# TYPE ceph_health_status untyped
-ceph_health_status 1.0
-ceph_health_detail{name="OSD_DOWN",severity="HEALTH_WARN"} 1.0
-ceph_health_detail{name="MON_CLOCK_SKEW",severity="HEALTH_WARN"} 0.0
-ceph_mon_quorum_status{ceph_daemon="mon.vulpes-corsac"} 1.0
-ceph_mon_quorum_status{ceph_daemon="mon.vulpes-lagopus"} 0.0
-ceph_mon_metadata{ceph_daemon="mon.vulpes-corsac",hostname="vulpes-corsac",public_addr="10.0.4.2",rank="0",ceph_version="ceph version 19.2.3 (x) squid (stable)"} 1.0
-ceph_osd_metadata{back_iface="",ceph_daemon="osd.10",cluster_addr="10.0.4.2",device_class="nvme",front_iface="",hostname="vulpes-corsac",objectstore="bluestore",public_addr="10.0.4.2",ceph_version="19.2.3"} 1.0
-ceph_osd_metadata{back_iface="",ceph_daemon="osd.2",cluster_addr="10.0.4.1",device_class="ssd",front_iface="",hostname="vulpes-lagopus",objectstore="bluestore",public_addr="10.0.4.1",ceph_version="19.2.3"} 1.0
-ceph_osd_up{ceph_daemon="osd.10"} 1.0
-ceph_osd_up{ceph_daemon="osd.2"} 0.0
-ceph_osd_in{ceph_daemon="osd.10"} 1.0
-ceph_osd_in{ceph_daemon="osd.2"} 1.0
-ceph_osd_stat_bytes{ceph_daemon="osd.10"} 1000.0
-ceph_osd_stat_bytes_used{ceph_daemon="osd.10"} 250.0
-ceph_osd_commit_latency_ms{ceph_daemon="osd.10"} 3.0
-ceph_cluster_total_bytes 4000.0
-ceph_cluster_total_used_raw_bytes 1000.0
-ceph_pool_metadata{pool_id="2",name="kube",type="replicated",description="replica:3",compression_mode="none"} 1.0
-ceph_pool_stored{pool_id="2"} 300.0
-ceph_pool_max_avail{pool_id="2"} 900.0
-ceph_pool_percent_used{pool_id="2"} 0.25
-ceph_pool_objects{pool_id="2"} 42.0
-ceph_pg_total{pool_id="2"} 32.0
-ceph_pg_active{pool_id="2"} 32.0
-ceph_pg_degraded{pool_id="2"} 8.0
-ceph_pg_down{pool_id="2"} 0.0
-odd_metric{label="with \"quotes\", commas"} 7 1700000000000
-"#;
-
-    #[test]
-    fn parses_labels_values_and_escapes() {
-        let m = parse(SAMPLE);
-        assert_eq!(first(&m, "ceph_health_status"), Some(1.0));
-        let odd = &m["odd_metric"][0];
-        assert_eq!(odd.labels["label"], "with \"quotes\", commas");
-        assert_eq!(odd.value, 7.0);
-    }
-
-    #[test]
-    fn summarizes_health_daemons_pools_and_pgs() {
-        let s = summarize(&parse(SAMPLE));
-        assert_eq!(s["health"]["status"], "HEALTH_WARN");
-        assert_eq!(s["health"]["checks"].as_array().unwrap().len(), 1, "a check at 0 is not raised");
-        assert_eq!(s["health"]["checks"][0]["name"], "OSD_DOWN");
-
-        assert_eq!(s["mons"].as_array().unwrap().len(), 1);
-        assert_eq!(s["mons"][0]["inQuorum"], true);
-
-        let osds = s["osds"].as_array().unwrap();
-        assert_eq!(osds.iter().map(|o| o["id"].as_str().unwrap()).collect::<Vec<_>>(), ["2", "10"], "numeric order");
-        assert_eq!(osds[0]["up"], false);
-        assert_eq!(osds[0]["host"], "vulpes-lagopus");
-        assert_eq!(osds[1]["usedBytes"], 250.0);
-        assert_eq!(osds[1]["commitLatencyMs"], 3.0);
-        assert!(osds[0]["commitLatencyMs"].is_null());
-
-        assert_eq!(s["capacity"]["usedBytes"], 1000.0);
-        assert_eq!(s["pools"][0]["name"], "kube");
-        assert_eq!(s["pools"][0]["percentUsed"], 25.0);
-        assert_eq!(s["pgs"]["total"], 32.0);
-        assert_eq!(s["pgs"]["states"]["degraded"], 8.0);
-        assert!(s["pgs"]["states"].get("down").is_none(), "empty states are left out");
-    }
-
-    #[test]
-    fn a_standby_answer_has_no_health() {
-        assert!(!parse("# standby\n").contains_key("ceph_health_status"));
-    }
-}
-
 // --- the dashboard API: OSD details and management -------------------------------
 
 fn dashboard_config(ctx: &Ctx) -> Option<DashboardConfig> {
@@ -818,7 +742,7 @@ async fn osd_detail(ctx: Ctx, p: Value) -> RpcResult {
             "distro": pick("distro_description"),
         },
         "devices": devices.unwrap_or(json!([])),
-        "smart": smart.ok().map(trim_smart).unwrap_or(Value::Null),
+        "smart": smart.ok().map_or(Value::Null, trim_smart),
     }))
 }
 
@@ -902,7 +826,7 @@ async fn osd_action(ctx: Ctx, p: Value) -> RpcResult {
         ceph_api::call(&config, method, &path, body).await.map_err(api_error)?;
         // Read the OSD back, so the log shows what Ceph now says.
         if let Ok(v) = ceph_api::call(&config, Method::GET, "/api/osd?offset=0&limit=1000", None).await
-            && let Some(o) = v.as_array().and_then(|a| a.iter().find(|o| o["id"].as_u64() == Some(id as u64)))
+            && let Some(o) = v.as_array().and_then(|a| a.iter().find(|o| o["id"].as_u64() == Some(u64::from(id))))
         {
             task.log(format!(
                 "osd.{id} is now {} and {}, reweight {}",
@@ -984,4 +908,81 @@ async fn flag(ctx: Ctx, p: Value) -> RpcResult {
         }
         Ok(Some(format!("{} {} on {scope}", p.flag, if p.enabled { "set" } else { "cleared" })))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SAMPLE: &str = r#"
+# HELP ceph_health_status Cluster health status
+# TYPE ceph_health_status untyped
+ceph_health_status 1.0
+ceph_health_detail{name="OSD_DOWN",severity="HEALTH_WARN"} 1.0
+ceph_health_detail{name="MON_CLOCK_SKEW",severity="HEALTH_WARN"} 0.0
+ceph_mon_quorum_status{ceph_daemon="mon.vulpes-corsac"} 1.0
+ceph_mon_quorum_status{ceph_daemon="mon.vulpes-lagopus"} 0.0
+ceph_mon_metadata{ceph_daemon="mon.vulpes-corsac",hostname="vulpes-corsac",public_addr="10.0.4.2",rank="0",ceph_version="ceph version 19.2.3 (x) squid (stable)"} 1.0
+ceph_osd_metadata{back_iface="",ceph_daemon="osd.10",cluster_addr="10.0.4.2",device_class="nvme",front_iface="",hostname="vulpes-corsac",objectstore="bluestore",public_addr="10.0.4.2",ceph_version="19.2.3"} 1.0
+ceph_osd_metadata{back_iface="",ceph_daemon="osd.2",cluster_addr="10.0.4.1",device_class="ssd",front_iface="",hostname="vulpes-lagopus",objectstore="bluestore",public_addr="10.0.4.1",ceph_version="19.2.3"} 1.0
+ceph_osd_up{ceph_daemon="osd.10"} 1.0
+ceph_osd_up{ceph_daemon="osd.2"} 0.0
+ceph_osd_in{ceph_daemon="osd.10"} 1.0
+ceph_osd_in{ceph_daemon="osd.2"} 1.0
+ceph_osd_stat_bytes{ceph_daemon="osd.10"} 1000.0
+ceph_osd_stat_bytes_used{ceph_daemon="osd.10"} 250.0
+ceph_osd_commit_latency_ms{ceph_daemon="osd.10"} 3.0
+ceph_cluster_total_bytes 4000.0
+ceph_cluster_total_used_raw_bytes 1000.0
+ceph_pool_metadata{pool_id="2",name="kube",type="replicated",description="replica:3",compression_mode="none"} 1.0
+ceph_pool_stored{pool_id="2"} 300.0
+ceph_pool_max_avail{pool_id="2"} 900.0
+ceph_pool_percent_used{pool_id="2"} 0.25
+ceph_pool_objects{pool_id="2"} 42.0
+ceph_pg_total{pool_id="2"} 32.0
+ceph_pg_active{pool_id="2"} 32.0
+ceph_pg_degraded{pool_id="2"} 8.0
+ceph_pg_down{pool_id="2"} 0.0
+odd_metric{label="with \"quotes\", commas"} 7 1700000000000
+"#;
+
+    #[test]
+    fn parses_labels_values_and_escapes() {
+        let m = parse(SAMPLE);
+        assert_eq!(first(&m, "ceph_health_status"), Some(1.0));
+        let odd = &m["odd_metric"][0];
+        assert_eq!(odd.labels["label"], "with \"quotes\", commas");
+        assert_eq!(odd.value, 7.0);
+    }
+
+    #[test]
+    fn summarizes_health_daemons_pools_and_pgs() {
+        let s = summarize(&parse(SAMPLE));
+        assert_eq!(s["health"]["status"], "HEALTH_WARN");
+        assert_eq!(s["health"]["checks"].as_array().unwrap().len(), 1, "a check at 0 is not raised");
+        assert_eq!(s["health"]["checks"][0]["name"], "OSD_DOWN");
+
+        assert_eq!(s["mons"].as_array().unwrap().len(), 1);
+        assert_eq!(s["mons"][0]["inQuorum"], true);
+
+        let osds = s["osds"].as_array().unwrap();
+        assert_eq!(osds.iter().map(|o| o["id"].as_str().unwrap()).collect::<Vec<_>>(), ["2", "10"], "numeric order");
+        assert_eq!(osds[0]["up"], false);
+        assert_eq!(osds[0]["host"], "vulpes-lagopus");
+        assert_eq!(osds[1]["usedBytes"], 250.0);
+        assert_eq!(osds[1]["commitLatencyMs"], 3.0);
+        assert!(osds[0]["commitLatencyMs"].is_null());
+
+        assert_eq!(s["capacity"]["usedBytes"], 1000.0);
+        assert_eq!(s["pools"][0]["name"], "kube");
+        assert_eq!(s["pools"][0]["percentUsed"], 25.0);
+        assert_eq!(s["pgs"]["total"], 32.0);
+        assert_eq!(s["pgs"]["states"]["degraded"], 8.0);
+        assert!(s["pgs"]["states"].get("down").is_none(), "empty states are left out");
+    }
+
+    #[test]
+    fn a_standby_answer_has_no_health() {
+        assert!(!parse("# standby\n").contains_key("ceph_health_status"));
+    }
 }

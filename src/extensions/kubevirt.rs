@@ -121,6 +121,7 @@ where
     }
 }
 
+#[allow(clippy::ref_option, reason = "what `wait_until` describes with")]
 fn vmi_state(vmi: &Option<Value>) -> String {
     match vmi {
         None => "VMI: not present".into(),
@@ -155,13 +156,13 @@ fn unschedulable(vmi: &Value) -> Option<String> {
     condition(vmi, "PodScheduled", "False")
 }
 
-/// An instance that exists and has not finished; KubeVirt will not start
+/// An instance that exists and has not finished; `KubeVirt` will not start
 /// another while it is there.
 fn live_instance(vmi: &Value) -> bool {
     !matches!(str_at(vmi, "/status/phase"), "Succeeded" | "Failed")
 }
 
-/// A VM's run strategy, with the older `running` field read as KubeVirt does.
+/// A VM's run strategy, with the older `running` field read as `KubeVirt` does.
 fn run_strategy(vm: &Value) -> &str {
     match vm.pointer("/spec/runStrategy").and_then(Value::as_str) {
         Some(strategy) => strategy,
@@ -264,6 +265,7 @@ struct PowerOptions {
     wait: Option<bool>,
 }
 
+#[allow(clippy::unused_async, reason = "called as the other operations are")]
 async fn power(ctx: Ctx, p: Value, action: &'static str) -> RpcResult {
     let VmParams { namespace, name } = params(p.clone())?;
     let options: PowerOptions = params(p)?;
@@ -273,13 +275,13 @@ async fn power(ctx: Ctx, p: Value, action: &'static str) -> RpcResult {
     let wait = options.wait.unwrap_or(true);
 
     let description = match (action, options.force) {
-        ("stop", true) | ("shutdown", true) => "Stop (force)".to_string(),
+        ("stop" | "shutdown", true) => "Stop (force)".to_string(),
         ("stop", false) => "Stop".to_string(),
         ("shutdown", false) => "Shutdown".to_string(),
         ("restart", true) => "Restart (force)".to_string(),
         (action, _) => {
             let mut chars = action.chars();
-            chars.next().map(|c| c.to_uppercase().collect::<String>() + chars.as_str()).unwrap_or_default()
+            chars.next().map_or_default(|c| c.to_uppercase().collect::<String>() + chars.as_str())
         }
     };
     let kind = format!("vm.{action}");
@@ -319,7 +321,7 @@ async fn power(ctx: Ctx, p: Value, action: &'static str) -> RpcResult {
                         "an earlier start never reached a node (phase {}{}); discarding it and starting again with \
                          the current settings",
                         if phase.is_empty() { "Pending" } else { phase },
-                        unschedulable(existing).map(|why| format!(": {why}")).unwrap_or_default(),
+                        unschedulable(existing).map_or_default(|why| format!(": {why}")),
                     ));
                     let options = json!({ "apiVersion": "v1", "kind": "DeleteOptions", "gracePeriodSeconds": 0 });
                     match kube.delete(&vmi(ns, n).path()?, Some(&options)).await {
@@ -435,7 +437,7 @@ async fn power(ctx: Ctx, p: Value, action: &'static str) -> RpcResult {
                     // network it could not set up, a disk it could not open.
                     Err(e) if e.message == VMI_FAILED => {
                         let failed = find(&kube, vmi(ns, n)).await.ok().flatten();
-                        let uid = failed.as_ref().map(|v| str_at(v, "/metadata/uid").to_string()).unwrap_or_default();
+                        let uid = failed.as_ref().map_or_default(|v| str_at(v, "/metadata/uid").to_string());
                         let why = warning_events(&kube, ns, &uid).await.pop();
                         Err(RpcError::internal(match why {
                             Some(why) => format!("{VMI_FAILED}: {why}"),
@@ -455,7 +457,7 @@ async fn power(ctx: Ctx, p: Value, action: &'static str) -> RpcResult {
                 }
                 wait_until(
                     &task,
-                    Duration::from_secs(900),
+                    Duration::from_mins(15),
                     || find(&kube, vmi(ns, n)),
                     |vmi| match vmi {
                         None => Some(Ok(Some("VM is stopped".into()))),
@@ -476,7 +478,7 @@ async fn power(ctx: Ctx, p: Value, action: &'static str) -> RpcResult {
                 }
                 wait_until(
                     &task,
-                    Duration::from_secs(900),
+                    Duration::from_mins(15),
                     || find(&kube, vmi(ns, n)),
                     |vmi| match vmi {
                         Some(v)
@@ -656,8 +658,7 @@ async fn host_cpu_hint(kube: &Kube, vmi: &Value, source_node: &str) -> Option<St
     let host_models = |node: &Value| -> Vec<String> {
         node.pointer("/metadata/labels")
             .and_then(Value::as_object)
-            .map(|labels| labels.keys().filter_map(|k| k.strip_prefix(PREFIX)).map(String::from).collect())
-            .unwrap_or_default()
+            .map_or_default(|labels| labels.keys().filter_map(|k| k.strip_prefix(PREFIX)).map(String::from).collect())
     };
     // Needs `list nodes`; users without it simply get no hint.
     let nodes = kube.get("/api/v1/nodes").await.ok()?;
@@ -820,7 +821,7 @@ async fn delete(ctx: Ctx, p: Value) -> RpcResult {
     struct P {
         namespace: String,
         name: String,
-        /// Also delete the PVCs and DataVolumes the VM's disks use.
+        /// Also delete the PVCs and `DataVolumes` the VM's disks use.
         #[serde(default)]
         delete_disks: bool,
     }
@@ -890,7 +891,7 @@ async fn delete(ctx: Ctx, p: Value) -> RpcResult {
     )
 }
 
-/// Create a VM, with any standalone DataVolumes its disks need first, and
+/// Create a VM, with any standalone `DataVolumes` its disks need first, and
 /// follow imports until the disks are ready.
 async fn create(ctx: Ctx, p: Value) -> RpcResult {
     #[derive(Deserialize)]
@@ -943,7 +944,7 @@ async fn create(ctx: Ctx, p: Value) -> RpcResult {
         }
 
         kube.post(&vm_collection, &p.vm).await?;
-        task.log(format!("created VM {ns}/{}", name));
+        task.log(format!("created VM {ns}/{name}"));
 
         // Follow the disks: template DataVolumes are named in the VM spec.
         let mut disks: Vec<String> = p.data_volumes.iter().map(|dv| str_at(dv, "/metadata/name").to_string()).collect();
@@ -951,16 +952,9 @@ async fn create(ctx: Ctx, p: Value) -> RpcResult {
             disks.push(str_at(template, "/metadata/name").to_string());
         }
         for disk in disks.into_iter().filter(|d| !d.is_empty()) {
-            let result = datavolumes::follow(
-                &task,
-                &kube,
-                ns,
-                &disk,
-                &format!("disk {disk}"),
-                &[],
-                Duration::from_secs(4 * 3600),
-            )
-            .await;
+            let result =
+                datavolumes::follow(&task, &kube, ns, &disk, &format!("disk {disk}"), &[], Duration::from_hours(4))
+                    .await;
             if let Err(e) = result {
                 task.log(format!("disk {disk}: {}", e.message));
             }
@@ -1036,7 +1030,7 @@ async fn snapshot(ctx: Ctx, p: Value) -> RpcResult {
                     )))),
                     _ => None,
                 },
-                |s| s.as_ref().map(|s| format!("snapshot phase: {}", str_at(s, "/status/phase"))).unwrap_or_default(),
+                |s| s.as_ref().map_or_default(|s| format!("snapshot phase: {}", str_at(s, "/status/phase"))),
             )
             .await?;
 
@@ -1049,8 +1043,7 @@ async fn snapshot(ctx: Ctx, p: Value) -> RpcResult {
                 snapshot
                     .pointer(pointer)
                     .and_then(Value::as_array)
-                    .map(|v| v.iter().filter_map(Value::as_str).map(String::from).collect())
-                    .unwrap_or_default()
+                    .map_or_default(|v| v.iter().filter_map(Value::as_str).map(String::from).collect())
             };
             let included = names("/status/snapshotVolumes/includedVolumes");
             let excluded = names("/status/snapshotVolumes/excludedVolumes");
@@ -1069,8 +1062,7 @@ async fn snapshot(ctx: Ctx, p: Value) -> RpcResult {
                         .pointer("/status/volumeSnapshotStatuses")
                         .and_then(Value::as_array)
                         .and_then(|s| s.iter().find(|s| str_at(s, "/name") == volume))
-                        .map(|s| str_at(s, "/reason").to_string())
-                        .unwrap_or_default();
+                        .map_or_default(|s| str_at(s, "/reason").to_string());
                     task.log(format!(
                         "disk {volume} not included: {}",
                         if reason.is_empty() { "its volume cannot be snapshotted".into() } else { reason }
@@ -1141,16 +1133,15 @@ async fn restore(ctx: Ctx, p: Value) -> RpcResult {
                     _ => None,
                 },
                 |r| {
-                    r.as_ref()
-                        .and_then(|r| r.pointer("/status/conditions").and_then(Value::as_array))
-                        .map(|c| {
+                    r.as_ref().and_then(|r| r.pointer("/status/conditions").and_then(Value::as_array)).map_or_default(
+                        |c| {
                             c.iter()
                                 .filter(|c| c["status"] == "True")
                                 .map(|c| format!("{}: {}", str_at(c, "/type"), str_at(c, "/reason")))
                                 .collect::<Vec<_>>()
                                 .join(", ")
-                        })
-                        .unwrap_or_default()
+                        },
+                    )
                 },
             )
             .await
@@ -1210,7 +1201,7 @@ async fn clone(ctx: Ctx, p: Value) -> RpcResult {
             let path = collection.named(&clone_name);
             wait_until(
                 &task,
-                Duration::from_secs(4 * 3600),
+                Duration::from_hours(4),
                 || find(&kube, path.clone()),
                 |c| match c.as_ref().map(|c| str_at(c, "/status/phase")) {
                     None => Some(Err(RpcError::internal("the clone disappeared"))),
@@ -1218,7 +1209,7 @@ async fn clone(ctx: Ctx, p: Value) -> RpcResult {
                     Some("Failed") => Some(Err(RpcError::internal("clone failed"))),
                     _ => None,
                 },
-                |c| c.as_ref().map(|c| format!("clone phase: {}", str_at(c, "/status/phase"))).unwrap_or_default(),
+                |c| c.as_ref().map_or_default(|c| format!("clone phase: {}", str_at(c, "/status/phase"))),
             )
             .await
         },
@@ -1368,7 +1359,7 @@ async fn datavolume_create(ctx: Ctx, p: Value) -> RpcResult {
         let collection = ResourceRef::new("cdi.kubevirt.io/v1beta1", "datavolumes").ns(&namespace);
         let created = kube.post(&collection.path()?, &p.body).await?;
         task.log(format!("created DataVolume {}", str_at(&created, "/metadata/name")));
-        match datavolumes::follow(&task, &kube, &namespace, &name, "disk", &[], Duration::from_secs(4 * 3600)).await? {
+        match datavolumes::follow(&task, &kube, &namespace, &name, "disk", &[], Duration::from_hours(4)).await? {
             Settled::Ready(phase) if phase == "WaitForFirstConsumer" || phase == "PendingPopulation" => {
                 Ok(Some("disk will be filled when a VM uses it".into()))
             }

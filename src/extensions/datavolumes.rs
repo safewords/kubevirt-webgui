@@ -1,7 +1,7 @@
-//! Following a DataVolume, and saying why when CDI's worker pod keeps failing.
+//! Following a `DataVolume`, and saying why when CDI's worker pod keeps failing.
 //!
 //! CDI retries a failing importer, upload server or clone pod forever, and
-//! the DataVolume only reports a restart count and the first line of the
+//! the `DataVolume` only reports a restart count and the first line of the
 //! pod's output. The actual reason — `blockdev: cannot open
 //! /dev/cdi-block-volume: Permission denied`, a 404 from the source URL — is
 //! in the pod's termination message. This finds it, so a task log and the
@@ -61,11 +61,12 @@ pub fn summarize(message: &str) -> String {
         .filter(|l| !l.starts_with("kubevirt.io/") && !l.contains(".go:") || l.contains("] "))
         .map(|l| strip(l))
         .collect();
-    let chosen = if errors.is_empty() { lines.last().map(|l| strip(l)).unwrap_or_default() } else { errors.join("; ") };
+    let chosen = if errors.is_empty() { lines.last().map_or_default(|l| strip(l)) } else { errors.join("; ") };
     chosen.chars().take(400).collect()
 }
 
 /// A likely cause, for errors seen often enough to recognise.
+#[must_use]
 pub fn hint_for(message: &str, node: &str) -> Option<String> {
     if message.contains("cdi-block-volume") && message.contains("Permission denied") {
         return Some(format!(
@@ -81,7 +82,7 @@ pub fn hint_for(message: &str, node: &str) -> Option<String> {
     None
 }
 
-/// Why the DataVolume's worker pod is failing, if it is.
+/// Why the `DataVolume`'s worker pod is failing, if it is.
 pub async fn worker_trouble(kube: &Kube, namespace: &str, dv: &Value) -> Option<WorkerTrouble> {
     let name = str_at(dv, "/metadata/name");
     let restarts = dv.pointer("/status/restartCount").and_then(Value::as_i64).unwrap_or(0);
@@ -139,7 +140,7 @@ pub async fn worker_trouble(kube: &Kube, namespace: &str, dv: &Value) -> Option<
 /// forever, and the same error every minute helps nobody.
 const GIVE_UP_AFTER: i64 = 3;
 
-/// How a followed DataVolume ended.
+/// How a followed `DataVolume` ended.
 pub enum Settled {
     /// `Succeeded`, or bound-when-used (`WaitForFirstConsumer`, `PendingPopulation`).
     Ready(String),
@@ -147,7 +148,7 @@ pub enum Settled {
     Reached(String),
 }
 
-/// Follow a DataVolume, logging phase and progress, until it is ready, reaches
+/// Follow a `DataVolume`, logging phase and progress, until it is ready, reaches
 /// one of `stop_at`, fails, or its worker pod keeps failing.
 pub async fn follow(
     task: &TaskHandle,
@@ -188,13 +189,15 @@ pub async fn follow(
         match phase.as_str() {
             "Succeeded" | "WaitForFirstConsumer" | "PendingPopulation" => return Ok(Settled::Ready(phase)),
             "Failed" => {
-                let detail = worker_trouble(kube, namespace, &dv).await.map(|t| t.message).unwrap_or_else(|| {
-                    dv.pointer("/status/conditions")
-                        .and_then(Value::as_array)
-                        .and_then(|c| c.iter().find(|c| c["type"] == "Running"))
-                        .map(|c| str_at(c, "/message").to_string())
-                        .unwrap_or_default()
-                });
+                let detail = worker_trouble(kube, namespace, &dv).await.map_or_else(
+                    || {
+                        dv.pointer("/status/conditions")
+                            .and_then(Value::as_array)
+                            .and_then(|c| c.iter().find(|c| c["type"] == "Running"))
+                            .map_or_default(|c| str_at(c, "/message").to_string())
+                    },
+                    |t| t.message,
+                );
                 return Err(RpcError::internal(format!("{label} failed: {detail}")));
             }
             _ => {}
@@ -220,7 +223,7 @@ pub async fn follow(
                         "{label}: CDI's pod keeps failing on {}: {}{}",
                         trouble.node,
                         trouble.message,
-                        trouble.hint.map(|h| format!(" — {h}")).unwrap_or_default()
+                        trouble.hint.map_or_default(|h| format!(" — {h}"))
                     )));
                 }
             }

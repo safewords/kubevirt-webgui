@@ -48,6 +48,7 @@ fn in_network(ip: IpAddr, network: IpAddr, prefix: u8) -> bool {
 }
 
 impl AllowList {
+    #[must_use]
     pub fn parse(items: &[String]) -> Self {
         let entries = items
             .iter()
@@ -72,6 +73,7 @@ impl AllowList {
         Self { entries }
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
@@ -111,6 +113,7 @@ impl AllowList {
 }
 
 /// A Proxmox node name, VM id or storage id as it may appear in a command.
+#[must_use]
 pub fn valid_name(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 128
@@ -119,6 +122,7 @@ pub fn valid_name(value: &str) -> bool {
 }
 
 /// A volume id: `storage:volume`, with the characters Proxmox uses in volume names.
+#[must_use]
 pub fn valid_volid(value: &str) -> bool {
     let Some((storage, volume)) = value.split_once(':') else {
         return false;
@@ -137,7 +141,7 @@ mod tests {
     #[test]
     fn allow_lists() {
         let list =
-            AllowList::parse(&["10.0.4.0/24".into(), "pve.example.com".into(), "192.168.1.10".into(), "".into()]);
+            AllowList::parse(&["10.0.4.0/24".into(), "pve.example.com".into(), "192.168.1.10".into(), String::new()]);
         assert!(list.allows("10.0.4.2", "10.0.4.2".parse().unwrap()));
         assert!(!list.allows("10.0.5.2", "10.0.5.2".parse().unwrap()));
         assert!(list.allows("PVE.example.com", "203.0.113.9".parse().unwrap()));

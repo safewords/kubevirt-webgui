@@ -49,12 +49,14 @@ pub struct Discovery {
 
 impl Discovery {
     /// Whether `group/version` serves `resource`.
+    #[must_use]
     pub fn has(&self, api_version: &str, resource: &str) -> bool {
         self.resources.get(api_version).is_some_and(|resources| resources.iter().any(|r| r.name == resource))
     }
 
     /// Whether a `group/version/resource` (or `version/resource` for the core
     /// group) requirement is served.
+    #[must_use]
     pub fn serves(&self, requirement: &str) -> bool {
         match requirement.rsplit_once('/') {
             Some((api_version, resource)) if api_version.contains('/') || api_version == "v1" => {
@@ -66,6 +68,7 @@ impl Discovery {
     }
 
     /// Whether any version of `group` is served.
+    #[must_use]
     pub fn has_group(&self, group: &str) -> bool {
         self.groups.iter().any(|g| g.name == group)
     }
@@ -107,31 +110,26 @@ impl DiscoveryCache {
 }
 
 fn parse_resources(list: &Value) -> Vec<ApiResource> {
-    list.get("resources")
-        .and_then(Value::as_array)
-        .map(|resources| {
-            resources
-                .iter()
-                .filter_map(|r| {
-                    Some(ApiResource {
-                        name: r.get("name")?.as_str()?.to_string(),
-                        kind: r.get("kind")?.as_str()?.to_string(),
-                        namespaced: r.get("namespaced").and_then(Value::as_bool).unwrap_or(false),
-                        verbs: r
-                            .get("verbs")
-                            .and_then(Value::as_array)
-                            .map(|v| v.iter().filter_map(Value::as_str).map(String::from).collect())
-                            .unwrap_or_default(),
-                        short_names: r
-                            .get("shortNames")
-                            .and_then(Value::as_array)
-                            .map(|v| v.iter().filter_map(Value::as_str).map(String::from).collect())
-                            .unwrap_or_default(),
-                    })
+    list.get("resources").and_then(Value::as_array).map_or_default(|resources| {
+        resources
+            .iter()
+            .filter_map(|r| {
+                Some(ApiResource {
+                    name: r.get("name")?.as_str()?.to_string(),
+                    kind: r.get("kind")?.as_str()?.to_string(),
+                    namespaced: r.get("namespaced").and_then(Value::as_bool).unwrap_or(false),
+                    verbs: r
+                        .get("verbs")
+                        .and_then(Value::as_array)
+                        .map_or_default(|v| v.iter().filter_map(Value::as_str).map(String::from).collect()),
+                    short_names: r
+                        .get("shortNames")
+                        .and_then(Value::as_array)
+                        .map_or_default(|v| v.iter().filter_map(Value::as_str).map(String::from).collect()),
                 })
-                .collect()
-        })
-        .unwrap_or_default()
+            })
+            .collect()
+    })
 }
 
 async fn discover(kube: &Kube) -> Result<Discovery, ApiError> {
@@ -143,11 +141,9 @@ async fn discover(kube: &Kube) -> Result<Discovery, ApiError> {
         let Some(name) = group.get("name").and_then(Value::as_str) else {
             continue;
         };
-        let versions: Vec<String> = group
-            .get("versions")
-            .and_then(Value::as_array)
-            .map(|v| v.iter().filter_map(|v| v.get("version").and_then(Value::as_str)).map(String::from).collect())
-            .unwrap_or_default();
+        let versions: Vec<String> = group.get("versions").and_then(Value::as_array).map_or_default(|v| {
+            v.iter().filter_map(|v| v.get("version").and_then(Value::as_str)).map(String::from).collect()
+        });
         let preferred = group
             .pointer("/preferredVersion/version")
             .and_then(Value::as_str)

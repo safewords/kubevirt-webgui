@@ -84,7 +84,7 @@ fn safe_next(next: Option<&str>) -> String {
             if path.starts_with('/')
                 && !path.starts_with("//")
                 && !path.contains('\\')
-                && !path.chars().any(|c| c.is_control()) =>
+                && !path.chars().any(char::is_control) =>
         {
             path.to_string()
         }
@@ -119,7 +119,7 @@ fn escape(text: &str) -> String {
 fn login_page(product: &str, next: &str, error: Option<&str>, status: StatusCode) -> Response {
     let product = escape(product);
     let next = escape(next);
-    let error = error.map(|e| format!(r#"<p class="error" role="alert">{}</p>"#, escape(e))).unwrap_or_default();
+    let error = error.map_or_default(|e| format!(r#"<p class="error" role="alert">{}</p>"#, escape(e)));
     let html = format!(
         r#"<!doctype html>
 <html lang="en">
@@ -228,6 +228,7 @@ struct TicketBody {
 
 /// `POST /auth/session` — the browser app hands over a ticket it just got
 /// (sign-in or renewal), so the cookie lasts as long as the session.
+#[allow(clippy::unused_async, reason = "a route handler")]
 pub async fn refresh(state: Arc<State>, request: Req) -> Response {
     if !same_origin(&state, &request) {
         return Response::new(StatusCode::FORBIDDEN);
@@ -247,6 +248,7 @@ pub async fn refresh(state: Arc<State>, request: Req) -> Response {
 /// resume its gateway session without asking for the token a second time.
 /// Same-origin only: the response is no use to another site anyway (no CORS),
 /// but it should not even be produced for one.
+#[allow(clippy::unused_async, reason = "a route handler")]
 pub async fn ticket(state: Arc<State>, request: Req) -> Response {
     if !same_origin(&state, &request) {
         return Response::new(StatusCode::FORBIDDEN);
@@ -260,6 +262,7 @@ pub async fn ticket(state: Arc<State>, request: Req) -> Response {
 
 /// `POST /auth/logout` — forget the cookie. A form post lands back on the
 /// sign-in page; the browser app's `fetch` just gets a 204.
+#[allow(clippy::unused_async, reason = "a route handler")]
 pub async fn logout(state: Arc<State>, request: Req) -> Response {
     if !same_origin(&state, &request) {
         return Response::new(StatusCode::FORBIDDEN);

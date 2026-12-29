@@ -43,11 +43,12 @@ impl MetricsStore {
     }
 
     pub fn history(&self, key: &str) -> Vec<Sample> {
-        self.series.lock().unwrap().get(key).map(|p| p.iter().cloned().collect()).unwrap_or_default()
+        self.series.lock().unwrap().get(key).map_or_default(|p| p.iter().cloned().collect())
     }
 }
 
 /// A Kubernetes quantity as a number: `250m` → 0.25, `1Gi` → 1073741824.
+#[must_use]
 pub fn quantity(value: &str) -> f64 {
     let value = value.trim();
     if value.is_empty() {
@@ -86,8 +87,8 @@ mod tests {
     fn parses_quantities() {
         assert_eq!(quantity("250m"), 0.25);
         assert_eq!(quantity("2"), 2.0);
-        assert_eq!(quantity("1Gi"), 1073741824.0);
+        assert_eq!(quantity("1Gi"), 1_073_741_824.0);
         assert_eq!(quantity("1500000000n"), 1.5);
-        assert_eq!(quantity("128974848"), 128974848.0);
+        assert_eq!(quantity("128974848"), 128_974_848.0);
     }
 }
