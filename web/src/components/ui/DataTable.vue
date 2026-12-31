@@ -70,11 +70,14 @@ const shown = computed(() => {
     const column = props.columns.find((c) => c.key === sort.value!.key)
     if (column) {
       const dir = sort.value.dir === 'asc' ? 1 : -1
+      const missing = (value: unknown) => value === null || value === undefined || value === ''
       rows = [...rows].sort((a, b) => {
         const av = cellValue(a, column)
         const bv = cellValue(b, column)
+        // What has no value comes last, whichever way.
+        if (missing(av) || missing(bv)) return Number(missing(av)) - Number(missing(bv))
         if (typeof av === 'number' && typeof bv === 'number') return (av - bv) * dir
-        return String(av ?? '').localeCompare(String(bv ?? ''), undefined, { numeric: true }) * dir
+        return String(av).localeCompare(String(bv), undefined, { numeric: true }) * dir
       })
     }
   }
