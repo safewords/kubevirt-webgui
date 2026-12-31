@@ -1,7 +1,7 @@
 /** Helpers shared by the datacenter screens. */
 import { computed, onScopeDispose, ref, type ComputedRef, type Ref } from 'vue'
 import { gateway, type RpcError, type Subscription } from '@/api/gateway'
-import type { KObject } from '@/api/types'
+import type { KObject, UserInfo } from '@/api/types'
 import { useInventory } from '@/plugins/core/inventory'
 import { can } from '@/stores/access'
 import { useMultiWatch } from '@/stores/watch'
@@ -101,3 +101,16 @@ export const createdAt = (o: KObject) => Date.parse(o.metadata.creationTimestamp
 
 export const DEFAULT_CLASS_ANNOTATION = 'storageclass.kubernetes.io/is-default-class'
 export const DEFAULT_VIRT_CLASS_ANNOTATION = 'storageclass.kubevirt.io/is-default-virt-class'
+
+export interface Subject {
+  kind: string
+  name: string
+  namespace?: string
+}
+
+/** Whether a role binding's subject is this user: by name, through a group, or as the ServiceAccount they signed in with. */
+export function isMe(user: UserInfo | null, { kind, name, namespace }: Subject): boolean {
+  if (!user) return false
+  if (kind === 'Group') return !!user.groups.includes(name)
+  return user.username === (kind === 'ServiceAccount' ? `system:serviceaccount:${namespace}:${name}` : name)
+}
