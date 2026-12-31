@@ -87,11 +87,10 @@ class Gateway {
   private helloWaiters: Array<(hello: Hello) => void> = []
 
   /** Runs after every (re)connection, before queued frames are flushed. */
-  onOpen: ((hello: Hello, reconnect: boolean) => Promise<void>) | null = null
+  onOpen: (() => Promise<void>) | null = null
   /** The server reports the session has expired. */
   onSessionExpired: (() => void) | null = null
 
-  private everOpened = false
   private ready = false
 
   url(path = '/ws'): string {
@@ -106,7 +105,7 @@ class Gateway {
     const socket = new WebSocket(this.url())
     this.socket = socket
 
-    socket.onmessage = (event) => this.receive(event.data)
+    socket.onmessage = (event) => void this.receive(socket, event.data)
     socket.onclose = () => {
       if (this.socket !== socket) return
       this.socket = null
@@ -133,13 +132,13 @@ class Gateway {
     }, delay)
   }
 
-  /** Resolves once the server has said hello. */
+  /** Resolves once the server has said hello and the session, if there is one, is back. */
   whenHello(): Promise<Hello> {
-    if (this.hello.value && this.state.value === 'open') return Promise.resolve(this.hello.value)
+    if (this.hello.value && this.ready) return Promise.resolve(this.hello.value)
     return new Promise((resolve) => this.helloWaiters.push(resolve))
   }
 
-  private async receive(raw: string) {
+  private async receive(socket: WebSocket, raw: string) {
     let frame: any
     try {
       frame = JSON.parse(raw)
@@ -149,20 +148,20 @@ class Gateway {
 
     switch (frame.op) {
       case 'hello': {
-        const reconnect = this.everOpened
-        this.everOpened = true
         this.attempts = 0
         this.hello.value = frame as Hello
         this.state.value = 'open'
         // Sign-in is resumed before anything else is sent, so a subscription
         // restored after a reconnect does not race its own authentication.
         try {
-          await this.onOpen?.(frame as Hello, reconnect)
+          await this.onOpen?.()
         } catch {
           /* the session store reports its own failures */
         }
+        // Lost meanwhile: what waits is for the connection that follows.
+        if (this.socket !== socket) return
         this.ready = true
-        for (const queued of this.queue.values()) this.socket?.send(JSON.stringify(queued))
+        for (const queued of this.queue.values()) socket.send(JSON.stringify(queued))
         this.queue.clear()
         for (const sub of this.subs.values()) if (!sub.closed) this.sendSubscribe(sub)
         for (const waiter of this.helloWaiters.splice(0)) waiter(frame as Hello)

@@ -232,3 +232,38 @@ describe('a call the person was told has failed', () => {
     expect(sent()).toEqual([])
   })
 })
+
+describe('a connection lost while the session is being resumed', () => {
+  it('leaves what is waiting for the connection that comes after it', async () => {
+    const resumed: Array<() => void> = []
+    gateway.onOpen = () => new Promise((resolve) => resumed.push(resolve))
+    await open()
+    socket().drop()
+    gateway.subscribe('tasks', {}, () => {})
+    const list = outcome(gateway.call('resource.list'))
+    await settle()
+    // The first connection's session answers late, before the second said hello.
+    resumed[0]()
+    await settle()
+    expect(sent()).toEqual([])
+    socket().receive(hello)
+    await settle()
+    expect(sent()).toEqual([])
+    resumed[1]()
+    await settle()
+    expect(sent().map((f) => f.method ?? f.topic)).toEqual(['resource.list', 'tasks'])
+    expect(list.error).toBeUndefined()
+  })
+})
+
+it('says hello only once the session is known', async () => {
+  let resumed!: () => void
+  gateway.onOpen = () => new Promise((resolve) => (resumed = resolve))
+  await open()
+  const greeted = outcome(gateway.whenHello())
+  await settle()
+  expect(greeted.value).toBeUndefined()
+  resumed()
+  await settle()
+  expect(greeted.value).toEqual(hello)
+})
