@@ -127,6 +127,19 @@ export const DropForOneVm: Story = {
   },
 }
 
+/** The end of the name, which says what the policy does, survives a long one. */
+export const DropForALongName: Story = {
+  args: ofVm(LONG.slice(0, 63)),
+  parameters: { app: { objects: () => [...usualObjects(), vm(LONG.slice(0, 63))] } },
+  globals: { viewport: { value: 'phone320' } },
+  async play({ canvas }) {
+    await userEvent.click(await enabled(canvas, 'Default DROP in'))
+    await userEvent.click((await question('Drop incoming traffic')).getByRole('button', { name: 'Drop incoming traffic' }))
+    await waitFor(() => expect(theCluster().list(POLICIES)[0]?.metadata.name).toMatch(/^fw-a-machine-.*[a-z0-9]-default-drop-in$/))
+    await expect(theCluster().list(POLICIES)[0].metadata.name.length).toBeLessThan(64)
+  },
+}
+
 export const Loading: Story = {
   parameters: { app: { gateway: { 'watch networkpolicies': never } } },
   async play({ canvas }) {

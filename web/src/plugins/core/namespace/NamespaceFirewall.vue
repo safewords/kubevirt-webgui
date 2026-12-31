@@ -82,7 +82,7 @@ async function isolate() {
     danger: true,
   })
   if (!ok) return
-  const name = props.vm ? `fw-${props.vm}-default-drop-in`.slice(0, 63) : 'fw-vms-default-drop-in'
+  const name = props.vm ? `fw-${props.vm.slice(0, 44).replace(/-+$/, '')}-default-drop-in` : 'fw-vms-default-drop-in'
   await run('Drop incoming traffic', () =>
     k8s.create({ apiVersion: 'networking.k8s.io/v1', resource: 'networkpolicies', namespace: namespace.value }, {
       apiVersion: 'networking.k8s.io/v1',
