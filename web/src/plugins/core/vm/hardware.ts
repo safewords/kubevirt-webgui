@@ -181,18 +181,23 @@ export function hardwareRows(spec: any, vmi: KObject | null, lookups: Lookups, f
 
 const done = (what: string) => toast('success', what, 'Saved. Changes to a running VM apply when it restarts.')
 
+/** The machine as it is defined now. */
+const domainOf = (ctx: ObjectContext) => ctx.object?.spec?.template?.spec?.domain ?? {}
+
 // --- editors -------------------------------------------------------------------
 
 export async function editMemory(ctx: ObjectContext) {
-  const domain = ctx.object?.spec?.template?.spec?.domain ?? {}
   const result = await openDialog(FormDialog, {
     title: 'Memory',
     icon: faMemory,
-    initial: {
-      guest: domain.memory?.guest ?? domain.resources?.requests?.memory ?? '2Gi',
-      request: domain.resources?.requests?.memory ?? '',
-      hugepages: domain.memory?.hugepages?.pageSize ?? '',
-      overhead: !!domain.resources?.overcommitGuestOverhead,
+    current: () => {
+      const { memory, resources } = domainOf(ctx)
+      return {
+        guest: memory?.guest ?? resources?.requests?.memory ?? '2Gi',
+        request: resources?.requests?.memory ?? '',
+        hugepages: memory?.hugepages?.pageSize ?? '',
+        overhead: !!resources?.overcommitGuestOverhead,
+      }
     },
     fields: [
       { key: 'guest', label: 'Guest memory', type: 'text', placeholder: '4Gi', hint: 'What the guest sees.', validate: (v: string) => validSize(v) },
@@ -212,17 +217,19 @@ export async function editMemory(ctx: ObjectContext) {
 }
 
 export async function editCpu(ctx: ObjectContext) {
-  const cpu = ctx.object?.spec?.template?.spec?.domain?.cpu ?? {}
   const result = await openDialog(FormDialog, {
     title: 'Processors',
     icon: faCpu,
-    initial: {
-      sockets: cpu.sockets ?? 1,
-      cores: cpu.cores ?? 1,
-      threads: cpu.threads ?? 1,
-      model: cpu.model ?? '',
-      dedicated: !!cpu.dedicatedCpuPlacement,
-      isolate: !!cpu.isolateEmulatorThread,
+    current: () => {
+      const cpu = domainOf(ctx).cpu ?? {}
+      return {
+        sockets: cpu.sockets ?? 1,
+        cores: cpu.cores ?? 1,
+        threads: cpu.threads ?? 1,
+        model: cpu.model ?? '',
+        dedicated: !!cpu.dedicatedCpuPlacement,
+        isolate: !!cpu.isolateEmulatorThread,
+      }
     },
     fields: [
       { key: 'sockets', label: 'Sockets', type: 'number', min: 1, max: 64, validate: (v: number) => (v >= 1 ? null : 'At least 1') },
@@ -239,7 +246,6 @@ export async function editCpu(ctx: ObjectContext) {
       { key: 'dedicated', label: 'Dedicated CPU placement (pinning)', type: 'checkbox', hint: 'Needs the CPU manager on the nodes.' },
       { key: 'isolate', label: 'Isolate the emulator thread', type: 'checkbox', visible: (v: Record<string, any>) => v.dedicated },
     ],
-    description: undefined,
     submit: (v: Record<string, any>) =>
       updateTemplate(ctx, () => ({
         domain: {
@@ -258,14 +264,12 @@ export async function editCpu(ctx: ObjectContext) {
 }
 
 export async function editFirmware(ctx: ObjectContext) {
-  const bootloader = ctx.object?.spec?.template?.spec?.domain?.firmware?.bootloader
   const result = await openDialog(FormDialog, {
     title: 'BIOS',
     icon: faGear,
-    initial: {
-      loader: bootloader?.efi ? 'efi' : 'bios',
-      secureBoot: bootloader?.efi ? bootloader.efi.secureBoot !== false : false,
-      persistent: !!bootloader?.efi?.persistent,
+    current: () => {
+      const efi = domainOf(ctx).firmware?.bootloader?.efi
+      return { loader: efi ? 'efi' : 'bios', secureBoot: !!efi && efi.secureBoot !== false, persistent: !!efi?.persistent }
     },
     warning: 'Changing firmware usually makes an installed guest unbootable.',
     fields: [
@@ -287,11 +291,10 @@ export async function editFirmware(ctx: ObjectContext) {
 }
 
 export async function editMachine(ctx: ObjectContext) {
-  const type = ctx.object?.spec?.template?.spec?.domain?.machine?.type ?? ''
   const result = await openDialog(FormDialog, {
     title: 'Machine',
     icon: faServer,
-    initial: { type },
+    current: () => ({ type: domainOf(ctx).machine?.type ?? '' }),
     fields: [
       {
         key: 'type',
@@ -308,12 +311,13 @@ export async function editMachine(ctx: ObjectContext) {
 }
 
 export async function editDisplay(ctx: ObjectContext) {
-  const devices = ctx.object?.spec?.template?.spec?.domain?.devices ?? {}
-  const tablet = (devices.inputs ?? []).some((i: any) => i.type === 'tablet')
   const result = await openDialog(FormDialog, {
     title: 'Display',
     icon: faDisplay,
-    initial: { graphics: devices.autoattachGraphicsDevice !== false, serial: devices.autoattachSerialConsole !== false, tablet },
+    current: () => {
+      const { autoattachGraphicsDevice, autoattachSerialConsole, inputs } = domainOf(ctx).devices ?? {}
+      return { graphics: autoattachGraphicsDevice !== false, serial: autoattachSerialConsole !== false, tablet: (inputs ?? []).some((i: any) => i.type === 'tablet') }
+    },
     fields: [
       { key: 'graphics', label: 'Graphics device (VNC console)', type: 'checkbox' },
       { key: 'serial', label: 'Serial console', type: 'checkbox' },
@@ -339,20 +343,25 @@ export async function editDisplay(ctx: ObjectContext) {
 }
 
 export async function editDisk(ctx: ObjectContext, name: string) {
-  const disk = disksOf(ctx.object?.spec?.template?.spec).find((d) => d.name === name)
+  const find = () => disksOf(ctx.object?.spec?.template?.spec).find((d) => d.name === name)
+  let disk = find()
   if (!disk) return
   const type = diskType(disk)
   const result = await openDialog(FormDialog, {
     title: `Edit ${type === 'cdrom' ? 'CD/DVD Drive' : 'Hard Disk'} ${name}`,
     icon: type === 'cdrom' ? faCompactDisc : faHardDrive,
-    initial: {
-      bus: diskBus(disk),
-      bootOrder: disk.bootOrder ?? '',
-      cache: disk.cache ?? '',
-      io: disk.io ?? '',
-      serial: disk.serial ?? '',
-      readonly: !!disk[type]?.readonly,
-      iothread: !!disk.dedicatedIOThread,
+    current: () => {
+      // Gone since: `submit` says so.
+      disk = find() ?? disk
+      return {
+        bus: diskBus(disk),
+        bootOrder: disk.bootOrder ?? '',
+        cache: disk.cache ?? '',
+        io: disk.io ?? '',
+        serial: disk.serial ?? '',
+        readonly: !!disk[type]?.readonly,
+        iothread: !!disk.dedicatedIOThread,
+      }
     },
     fields: [
       {
@@ -413,7 +422,7 @@ export async function resizeDisk(ctx: ObjectContext, name: string, pvc: KObject 
     title: `Resize disk ${name}`,
     icon: faHardDrive,
     description: `${info.claim} is ${bytes(current)}. Disks can only grow; grow the partition and filesystem inside the guest afterwards.`,
-    initial: { size: pvc.spec?.resources?.requests?.storage ?? '' },
+    current: () => ({ size: pvc.spec?.resources?.requests?.storage ?? '' }),
     fields: [
       {
         key: 'size',
@@ -516,7 +525,7 @@ export async function setTpm(ctx: ObjectContext, add: boolean) {
   const result = await openDialog(FormDialog, {
     title: 'TPM State',
     icon: faShieldHalved,
-    initial: { persistent: !!ctx.object?.spec?.template?.spec?.domain?.devices?.tpm?.persistent },
+    current: () => ({ persistent: !!domainOf(ctx).devices?.tpm?.persistent }),
     fields: [{ key: 'persistent', label: 'Persistent', type: 'checkbox', hint: 'Keep TPM state across restarts (needs VM state storage configured in KubeVirt). Required by Windows 11 BitLocker.' }],
     submit: (v: Record<string, any>) => updateTemplate(ctx, () => ({ domain: { devices: { tpm: { persistent: v.persistent || null } } } })),
   })
@@ -533,11 +542,10 @@ export async function editWatchdog(ctx: ObjectContext, remove = false) {
     if (ok) await run('Remove watchdog', () => updateTemplate(ctx, () => ({ domain: { devices: { watchdog: null } } })))
     return
   }
-  const current = ctx.object?.spec?.template?.spec?.domain?.devices?.watchdog
   const result = await openDialog(FormDialog, {
     title: 'Watchdog',
     icon: faDog,
-    initial: { action: current?.i6300esb?.action ?? 'reset' },
+    current: () => ({ action: domainOf(ctx).devices?.watchdog?.i6300esb?.action ?? 'reset' }),
     fields: [
       {
         key: 'action',
@@ -547,7 +555,7 @@ export async function editWatchdog(ctx: ObjectContext, remove = false) {
         hint: 'Emulates an Intel 6300ESB; the guest must run a watchdog daemon.',
       },
     ],
-    submit: (v: Record<string, any>) => updateTemplate(ctx, () => ({ domain: { devices: { watchdog: { name: current?.name ?? 'watchdog', i6300esb: { action: v.action } } } } })),
+    submit: (v: Record<string, any>) => updateTemplate(ctx, (spec) => ({ domain: { devices: { watchdog: { name: spec.domain?.devices?.watchdog?.name ?? 'watchdog', i6300esb: { action: v.action } } } } })),
   })
   if (result) done('Watchdog')
 }

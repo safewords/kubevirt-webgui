@@ -3,14 +3,21 @@
  * A small form in a dialog — most VM settings are a handful of fields, and a
  * dialog per setting would repeat this frame dozens of times.
  *
- * When `submit` is given it runs inside the dialog, so a refusal from the API
- * server is shown next to the fields that caused it rather than in a toast.
+ * `submit` runs inside the dialog, so a refusal from the API server is shown
+ * next to the fields that caused it rather than in a toast.
+ *
+ * `current` reads the settings as they are now. What is saved is the fields
+ * the person changed, over what the others have become since the dialog opened;
+ * a field somebody else changed too is asked about first.
  */
-import { computed, reactive, ref } from 'vue'
+import { computed, nextTick, reactive, ref, useId } from 'vue'
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
+import Field from '@/components/ui/Field.vue'
 import Modal from '@/components/ui/Modal.vue'
 import Notice from '@/components/ui/Notice.vue'
 import { errorMessage } from '@/api/gateway'
+
+type Values = Record<string, any>
 
 export interface FormField {
   key: string
@@ -21,13 +28,10 @@ export interface FormField {
   hint?: string
   min?: number
   max?: number
-  mono?: boolean
   /** A datalist of suggestions for a text field. */
   suggestions?: string[]
-  unit?: string
-  validate?: (value: any, values: Record<string, any>) => string | null
-  visible?: (values: Record<string, any>) => boolean
-  disabled?: (values: Record<string, any>) => boolean
+  validate?: (value: any, values: Values) => string | null
+  visible?: (values: Values) => boolean
 }
 
 const props = withDefaults(
@@ -35,43 +39,56 @@ const props = withDefaults(
     title: string
     icon?: IconDefinition
     fields: FormField[]
-    initial?: Record<string, any>
+    current: () => Values
     description?: string
     warning?: string
     submitText?: string
     width?: string
-    submit?: (values: Record<string, any>) => Promise<unknown>
+    submit: (values: Values) => Promise<unknown>
   }>(),
-  { submitText: 'OK', width: '520px' },
+  { submitText: 'Save', width: '520px' },
 )
-const emit = defineEmits<{ close: [values?: Record<string, any>] }>()
+const emit = defineEmits<{ close: [values?: Values] }>()
 
-const values = reactive<Record<string, any>>({ ...(props.initial ?? {}) })
-for (const field of props.fields) {
-  if (values[field.key] === undefined) values[field.key] = field.type === 'checkbox' ? false : ''
-}
+const id = useId()
+const form = ref<HTMLFormElement | null>(null)
+let opened = props.current()
+const values = reactive<Values>({ ...opened })
 const busy = ref(false)
 const error = ref<string | null>(null)
+const moved = ref<string[]>([])
 const touched = ref(false)
 
 const shown = computed(() => props.fields.filter((f) => !f.visible || f.visible(values)))
-const problems = computed(() => {
-  const out: Record<string, string> = {}
-  for (const field of shown.value) {
-    const problem = field.validate?.(values[field.key], values)
-    if (problem) out[field.key] = problem
+const problems = computed(() => Object.fromEntries(shown.value.map((field) => [field.key, field.validate?.(values[field.key], values) ?? null])))
+
+/** Take over what changed on the server. Names what this form changes as well. */
+function catchUp(): string[] {
+  const now = props.current()
+  const both: string[] = []
+  for (const field of props.fields) {
+    const { key } = field
+    if (now[key] === opened[key]) continue
+    if (values[key] === opened[key]) values[key] = now[key]
+    else if (values[key] !== now[key]) both.push(`${field.label} is now ${worded(field, now[key])}.`)
   }
-  return out
-})
-const valid = computed(() => Object.keys(problems.value).length === 0)
+  opened = now
+  return both
+}
+
+function worded(field: FormField, value: unknown): string {
+  return field.options?.find((o) => o.value === value)?.label ?? (value === '' ? 'empty' : `“${value}”`)
+}
 
 async function ok() {
   if (busy.value) return
-  touched.value = true
-  if (!valid.value) return
   error.value = null
-  if (!props.submit) {
-    emit('close', { ...values })
+  moved.value = catchUp()
+  if (moved.value.length) return
+  touched.value = true
+  if (Object.values(problems.value).some(Boolean)) {
+    await nextTick()
+    form.value!.querySelector<HTMLElement>('[aria-invalid=true]')!.focus()
     return
   }
   busy.value = true
@@ -87,69 +104,40 @@ async function ok() {
 </script>
 
 <template>
-  <Modal :title="title" :icon="icon" :width="width" @close="emit('close')">
-    <form class="space-y-3" @submit.prevent="ok">
-      <p v-if="description" class="whitespace-pre-line text-fg-muted">{{ description }}</p>
+  <Modal :title="title" :icon="icon" :width="width" :closable="!busy" @close="emit('close')">
+    <form :id="id" ref="form" class="space-y-3" novalidate @submit.prevent="ok">
+      <p v-if="description" class="break-words whitespace-pre-line text-fg-muted">{{ description }}</p>
       <Notice v-if="warning" kind="warning">{{ warning }}</Notice>
       <template v-for="field in shown" :key="field.key">
         <label v-if="field.type === 'checkbox'" class="flex items-start gap-2">
-          <input v-model="values[field.key]" type="checkbox" class="mt-0.5 accent-[var(--accent)]" :disabled="field.disabled?.(values)" />
+          <input v-model="values[field.key]" type="checkbox" class="mt-0.5 accent-[var(--accent)]" />
           <span>
             <span class="block">{{ field.label }}</span>
             <span v-if="field.hint" class="block text-xs text-fg-muted">{{ field.hint }}</span>
           </span>
         </label>
-        <div v-else>
-          <label class="label">{{ field.label }}</label>
-          <div class="flex items-center gap-2">
-            <select v-if="field.type === 'select'" v-model="values[field.key]" class="input" :disabled="field.disabled?.(values)">
-              <option v-for="option in field.options" :key="option.value" :value="option.value">{{ option.label }}</option>
-            </select>
-            <textarea
-              v-else-if="field.type === 'textarea'"
-              v-model="values[field.key]"
-              class="input h-28"
-              :class="field.mono ? 'mono' : ''"
-              :placeholder="field.placeholder"
-              :disabled="field.disabled?.(values)"
-              spellcheck="false"
-            />
-            <input
-              v-else-if="field.type === 'number'"
-              v-model.number="values[field.key]"
-              type="number"
-              class="input"
-              :min="field.min"
-              :max="field.max"
-              :placeholder="field.placeholder"
-              :disabled="field.disabled?.(values)"
-            />
-            <template v-else>
-              <input
-                v-model="values[field.key]"
-                class="input"
-                :class="field.mono ? 'mono' : ''"
-                :placeholder="field.placeholder"
-                :list="field.suggestions ? `suggest-${field.key}` : undefined"
-                :disabled="field.disabled?.(values)"
-                spellcheck="false"
-              />
-              <datalist v-if="field.suggestions" :id="`suggest-${field.key}`">
-                <option v-for="s in field.suggestions" :key="s" :value="s" />
-              </datalist>
-            </template>
-            <span v-if="field.unit" class="shrink-0 text-fg-muted">{{ field.unit }}</span>
-          </div>
-          <p v-if="touched && problems[field.key]" class="mt-1 text-xs text-bad">{{ problems[field.key] }}</p>
-          <p v-else-if="field.hint" class="mt-1 text-xs text-fg-muted">{{ field.hint }}</p>
-        </div>
+        <Field v-else v-slot="bind" :label="field.label" :hint="field.hint" :error="touched ? problems[field.key] : null">
+          <select v-if="field.type === 'select'" v-bind="bind" v-model="values[field.key]" class="input">
+            <option v-for="option in field.options" :key="option.value" :value="option.value">{{ option.label }}</option>
+          </select>
+          <textarea v-else-if="field.type === 'textarea'" v-bind="bind" v-model="values[field.key]" class="input h-28" :placeholder="field.placeholder" />
+          <input v-else-if="field.type === 'number'" v-bind="bind" v-model.number="values[field.key]" type="number" class="input" :min="field.min" :max="field.max" :placeholder="field.placeholder" />
+          <template v-else>
+            <input v-bind="bind" v-model="values[field.key]" class="input" :placeholder="field.placeholder" :list="field.suggestions && `${bind.id}-list`" autocomplete="off" spellcheck="false" />
+            <datalist v-if="field.suggestions" :id="`${bind.id}-list`">
+              <option v-for="s in field.suggestions" :key="s" :value="s" />
+            </datalist>
+          </template>
+        </Field>
       </template>
-      <Notice v-if="error" kind="error">{{ error }}</Notice>
-      <button type="submit" class="hidden" />
+      <Notice v-if="moved.length" kind="warning" title="Somebody else changed this while it was open" role="alert">
+        {{ moved.join(' ') }} Press {{ submitText }} again to replace that with yours.
+      </Notice>
+      <Notice v-if="error" kind="error" role="alert">{{ error }}</Notice>
     </form>
     <template #footer>
-      <button class="btn" @click="emit('close')">Cancel</button>
-      <button class="btn btn-primary" :disabled="busy" @click="ok">{{ busy ? 'Saving…' : submitText }}</button>
+      <button type="button" class="btn" :disabled="busy" @click="emit('close')">Cancel</button>
+      <button type="submit" :form="id" class="btn btn-primary" :disabled="busy">{{ busy ? 'Saving…' : submitText }}</button>
     </template>
   </Modal>
 </template>

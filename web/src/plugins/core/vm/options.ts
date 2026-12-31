@@ -25,6 +25,9 @@ export interface OptionRow {
   edit: (ctx: ObjectContext) => unknown
 }
 
+/** What a new instance of the VM is made from, as it is now. */
+const specOf = (ctx: ObjectContext) => ctx.object?.spec?.template?.spec ?? {}
+
 const saved = (what: string) => toast('success', what, 'Saved')
 
 export async function editNotes(ctx: ObjectContext) {
@@ -32,7 +35,7 @@ export async function editNotes(ctx: ObjectContext) {
     title: 'Notes',
     icon: faNoteSticky,
     width: '640px',
-    initial: { notes: ctx.object?.metadata.annotations?.[NOTES_ANNOTATION] ?? '' },
+    current: () => ({ notes: ctx.object?.metadata.annotations?.[NOTES_ANNOTATION] ?? '' }),
     fields: [{ key: 'notes', label: 'Notes', type: 'textarea', placeholder: 'What this VM is for, who owns it, how to reach it…', hint: 'Shown on the summary. Stored as an annotation on the VM.' }],
     submit: (v: Record<string, any>) => updateVm(ctx, () => ({ metadata: { annotations: { [NOTES_ANNOTATION]: v.notes.trim() ? v.notes : null } } })),
   })
@@ -45,11 +48,13 @@ export async function editTags(ctx: ObjectContext) {
 }
 
 async function editRunStrategy(ctx: ObjectContext) {
-  const current = runStrategy(ctx.object)
   const result = await openDialog(FormDialog, {
     title: 'Run strategy',
     icon: faPowerOff,
-    initial: { strategy: current === '—' ? 'Halted' : current },
+    current: () => {
+      const strategy = runStrategy(ctx.object)
+      return { strategy: strategy === '—' ? 'Halted' : strategy }
+    },
     fields: [
       {
         key: 'strategy',
@@ -74,7 +79,7 @@ async function editEviction(ctx: ObjectContext) {
   const result = await openDialog(FormDialog, {
     title: 'Eviction strategy',
     icon: faPersonWalkingArrowRight,
-    initial: { strategy: ctx.object?.spec?.template?.spec?.evictionStrategy ?? '' },
+    current: () => ({ strategy: specOf(ctx).evictionStrategy ?? '' }),
     fields: [
       {
         key: 'strategy',
@@ -98,16 +103,15 @@ async function editGrace(ctx: ObjectContext) {
   const result = await openDialog(FormDialog, {
     title: 'Shutdown timeout',
     icon: faHourglassHalf,
-    initial: { seconds: ctx.object?.spec?.template?.spec?.terminationGracePeriodSeconds ?? '' },
+    current: () => ({ seconds: specOf(ctx).terminationGracePeriodSeconds ?? '' }),
     fields: [
       {
         key: 'seconds',
         label: 'Grace period',
         type: 'number',
         min: 0,
-        unit: 'seconds',
         placeholder: '180 (default)',
-        hint: 'How long a shutdown waits for the guest before pulling the plug.',
+        hint: 'Seconds a shutdown waits for the guest before pulling the plug.',
         validate: (v: any) => (v === '' || Number(v) >= 0 ? null : 'Zero or more'),
       },
     ],
@@ -117,11 +121,10 @@ async function editGrace(ctx: ObjectContext) {
 }
 
 async function editHostname(ctx: ObjectContext) {
-  const spec = ctx.object?.spec?.template?.spec ?? {}
   const result = await openDialog(FormDialog, {
     title: 'Hostname',
     icon: faIdCard,
-    initial: { hostname: spec.hostname ?? '', subdomain: spec.subdomain ?? '' },
+    current: () => ({ hostname: specOf(ctx).hostname ?? '', subdomain: specOf(ctx).subdomain ?? '' }),
     fields: [
       { key: 'hostname', label: 'Hostname', type: 'text', placeholder: ctx.name, validate: (v: string) => (!v || /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(v) ? null : 'A DNS label') },
       { key: 'subdomain', label: 'Subdomain', type: 'text', placeholder: 'none', hint: 'With a headless service of the same name, gives the VM <hostname>.<subdomain>.<namespace>.svc.' },
@@ -132,15 +135,12 @@ async function editHostname(ctx: ObjectContext) {
 }
 
 async function editOvercommit(ctx: ObjectContext) {
-  const domain = ctx.object?.spec?.template?.spec?.domain ?? {}
   const result = await openDialog(FormDialog, {
     title: 'Resource requests and limits',
     icon: faGaugeSimpleHigh,
-    initial: {
-      cpuRequest: domain.resources?.requests?.cpu ?? '',
-      cpuLimit: domain.resources?.limits?.cpu ?? '',
-      memoryRequest: domain.resources?.requests?.memory ?? '',
-      memoryLimit: domain.resources?.limits?.memory ?? '',
+    current: () => {
+      const { requests, limits } = specOf(ctx).domain?.resources ?? {}
+      return { cpuRequest: requests?.cpu ?? '', cpuLimit: limits?.cpu ?? '', memoryRequest: requests?.memory ?? '', memoryLimit: limits?.memory ?? '' }
     },
     description: 'What the scheduler reserves on the node, separately from what the guest sees. Requests below the guest size overcommit the node.',
     fields: [
@@ -166,7 +166,7 @@ async function editStartStrategy(ctx: ObjectContext) {
   const result = await openDialog(FormDialog, {
     title: 'Start paused',
     icon: faPause,
-    initial: { paused: ctx.object?.spec?.template?.spec?.startStrategy === 'Paused' },
+    current: () => ({ paused: specOf(ctx).startStrategy === 'Paused' }),
     fields: [{ key: 'paused', label: 'Start the VM paused', type: 'checkbox', hint: 'Handy for attaching a debugger or console before the guest runs.' }],
     submit: (v: Record<string, any>) => updateTemplate(ctx, () => ({ startStrategy: v.paused ? 'Paused' : null })),
   })
@@ -177,7 +177,7 @@ async function editPriority(ctx: ObjectContext) {
   const result = await openDialog(FormDialog, {
     title: 'Priority class',
     icon: faFlag,
-    initial: { name: ctx.object?.spec?.template?.spec?.priorityClassName ?? '' },
+    current: () => ({ name: specOf(ctx).priorityClassName ?? '' }),
     fields: [{ key: 'name', label: 'Priority class name', type: 'text', placeholder: 'none', hint: 'Higher-priority guests can preempt lower ones when a node is full.' }],
     submit: (v: Record<string, any>) => updateTemplate(ctx, () => ({ priorityClassName: v.name.trim() || null })),
   })
