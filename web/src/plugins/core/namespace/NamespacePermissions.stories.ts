@@ -65,6 +65,17 @@ export const NamedTwice: Story = {
   },
 }
 
+/** Taking one of several out of a binding changes it; only the last one deletes it. */
+export const MayChangeButNotDelete: Story = {
+  parameters: { app: { denied: ['delete rolebindings', 'create rolebindings'] } },
+  async play({ canvas }) {
+    const platform = await remove(canvas, /platform/)
+    await waitFor(() => expect(platform).toBeEnabled())
+    await expect(await remove(canvas, /dashboard/)).toBeDisabled()
+    await expect(canvas.getByRole('button', { name: 'Add permission' })).toBeDisabled()
+  },
+}
+
 export const YourAccess: Story = {
   async play({ canvas }) {
     await userEvent.click(await canvas.findByRole('button', { name: 'Show' }))

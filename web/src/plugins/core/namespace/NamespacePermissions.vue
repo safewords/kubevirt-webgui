@@ -46,7 +46,8 @@ const mayRemove = (verb: string) => can({ verb, group: 'rbac.authorization.k8s.i
 
 /** The subjects of a binding that keep the role when this one is removed. */
 const others = ({ binding, subject }: Row) => (binding.subjects as Subject[]).filter((s) => s.kind !== subject.kind || who(s) !== who(subject))
-const canRemove = (_row: Row) => mayRemove('delete')
+/** The last subject takes the binding with it; one of several is patched out of it. */
+const canRemove = (row: Row) => mayRemove(others(row).length ? 'patch' : 'delete')
 
 async function remove(row: Row) {
   const b = row.binding
