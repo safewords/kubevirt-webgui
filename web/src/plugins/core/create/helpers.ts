@@ -253,6 +253,7 @@ export function nameFromUrl(url: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .slice(0, 50)
+    .replace(/^-+|-+$/g, '')
 }
 
 // --- the image library --------------------------------------------------------------
@@ -267,35 +268,33 @@ export function useScoped(group: string, resource: string) {
   })
 }
 
+/** CDI objects of one kind, wherever the user can see them. */
+export function useCdi(resource: string, labelSelector?: string) {
+  const cluster = useCluster()
+  const scope = useScoped('cdi.kubevirt.io', resource)
+  const version = computed(() => cluster.versionFor('cdi.kubevirt.io', resource))
+  const watched = useMultiWatch(
+    () => (version.value && scope.value !== undefined ? { apiVersion: version.value, resource, labelSelector } : null),
+    () => scope.value ?? null,
+  )
+  // While it is not known what may be listed, nothing is watched and nothing is known.
+  const synced = computed(() => !version.value || (scope.value !== undefined && watched.synced.value))
+  return { ...watched, synced }
+}
+
 /** Images in the library: labelled DataVolumes, anywhere the user can see. */
 export function useImages() {
-  const cluster = useCluster()
-  const scope = useScoped('cdi.kubevirt.io', 'datavolumes')
-  const dvs = useMultiWatch(
-    () => {
-      const version = cluster.versionFor('cdi.kubevirt.io', 'datavolumes')
-      return version && scope.value !== undefined ? { apiVersion: version, resource: 'datavolumes', labelSelector: IMAGE_TYPE_LABEL } : null
-    },
-    () => (scope.value === undefined ? [] : scope.value),
-  )
+  const dvs = useCdi('datavolumes', IMAGE_TYPE_LABEL)
   const images = computed(() => [...dvs.items.value].sort((a, b) => a.metadata.name.localeCompare(b.metadata.name)))
   const isos = computed(() => images.value.filter((d) => d.metadata.labels?.[IMAGE_TYPE_LABEL] === 'iso'))
   const disks = computed(() => images.value.filter((d) => d.metadata.labels?.[IMAGE_TYPE_LABEL] !== 'iso'))
-  return { images, isos, disks, synced: dvs.synced, error: dvs.error }
+  return { images, isos, disks, synced: dvs.synced, error: dvs.error, retry: dvs.retry }
 }
 
 /** CDI DataSources — golden images a VM can clone from. */
 export function useDataSources() {
-  const cluster = useCluster()
-  const scope = useScoped('cdi.kubevirt.io', 'datasources')
-  const sources = useMultiWatch(
-    () => {
-      const version = cluster.versionFor('cdi.kubevirt.io', 'datasources')
-      return version && scope.value !== undefined ? { apiVersion: version, resource: 'datasources' } : null
-    },
-    () => (scope.value === undefined ? [] : scope.value),
-  )
-  return { sources: sources.items, synced: sources.synced }
+  const { items, ...rest } = useCdi('datasources')
+  return { sources: items, ...rest }
 }
 
 /** The claim size behind a DataVolume, from its PVC (or its request). */
