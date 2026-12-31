@@ -2,18 +2,17 @@ import { nextTick } from 'vue'
 import { createRouter, createWebHistory, START_LOCATION, type Router, type RouterHistory } from 'vue-router'
 import { useSession } from '@/stores/session'
 import { gateway } from '@/api/gateway'
+import { focusHeading, insideApp } from '@/services/page'
 
-const Empty = { render: () => null }
+/** MainView reads the address itself, so nothing is shown for these by themselves. */
+const Empty = {}
 
-/** Say where a new page is: its heading takes the focus, so a screen reader reads it. */
 export function focusOnRouteChange(router: Router) {
   router.afterEach(async (to, from, failure) => {
     // Not the first page, which the browser announces, nor a change of query.
     if (failure || from === START_LOCATION || to.path === from.path) return
     await nextTick()
-    const heading = document.querySelector<HTMLElement>('h1')
-    heading?.setAttribute('tabindex', '-1')
-    heading?.focus({ preventScroll: true })
+    focusHeading()
   })
 }
 
@@ -38,18 +37,21 @@ export function createAppRouter(history: RouterHistory): Router {
     ],
   })
 
+  // Never hold the first render hostage to the socket: after a few seconds
+  // show the login screen, which reports the connection state itself. Once:
+  // being sent to that screen passes through here again.
+  let patience: Promise<unknown> | undefined
+
   router.beforeEach(async (to) => {
     const session = useSession()
     if (session.status === 'starting') {
       gateway.connect()
-      // Never hold the first render hostage to the socket: after a few seconds
-      // show the login screen, which reports the connection state itself.
-      await Promise.race([gateway.whenHello(), new Promise((resolve) => setTimeout(resolve, 5000))])
+      await (patience ??= Promise.race([gateway.whenHello(), new Promise((resolve) => setTimeout(resolve, 5000))]))
     }
     if (!to.meta.public && session.status !== 'authenticated') {
       return { name: 'login', query: to.fullPath !== '/' && to.fullPath !== '/dc' ? { next: to.fullPath } : {} }
     }
-    if (to.name === 'login' && session.status === 'authenticated') return { path: '/' }
+    if (to.name === 'login' && session.status === 'authenticated') return insideApp(to.query.next)
   })
   focusOnRouteChange(router)
   return router

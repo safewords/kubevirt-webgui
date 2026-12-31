@@ -79,6 +79,12 @@ function diskNode(pvc: KObject, withNamespace = true): TreeNode {
   }
 }
 
+/** Disks that belong to VMs; other claims are not this GUI's business. */
+function isMachineDisk(pvc: KObject): boolean {
+  const { ownerReferences, labels } = pvc.metadata
+  return !!useInventory().dataVolumeFor(pvc) || !!ownerReferences?.some((o) => o.kind === 'DataVolume') || labels?.app === 'containerized-data-importer'
+}
+
 function datacenter(children: TreeNode[]): TreeNode[] {
   return [{ key: 'datacenter', label: 'Datacenter', icon: faBuilding, iconClass: 'text-accent', to: { kind: 'datacenter' }, children }]
 }
@@ -103,7 +109,10 @@ export function registerTreeViews(api: PluginApi) {
       }
       for (const vmi of inv.bareVmis) {
         const nodeName = vmi.status?.nodeName
-        if (!nodeName) continue
+        if (!nodeName) {
+          stopped.push(bareVmiNode(vmi))
+          continue
+        }
         const list = running.get(nodeName) ?? []
         list.push(bareVmiNode(vmi))
         running.set(nodeName, list)
@@ -138,12 +147,9 @@ export function registerTreeViews(api: PluginApi) {
       for (const vm of inv.vms) group(vm.metadata.namespace!).vms.push(vmNode(vm, inv.vmiFor(vm), false))
       for (const vmi of inv.bareVmis) group(vmi.metadata.namespace!).vms.push(bareVmiNode(vmi))
       for (const pvc of inv.pvcs) {
-        // Disks that belong to VMs; other claims are not this GUI's business.
-        const dv = inv.dataVolumeFor(pvc)
-        const owned = dv || pvc.metadata.ownerReferences?.some((o) => o.kind === 'DataVolume') || pvc.metadata.labels?.['app'] === 'containerized-data-importer'
-        if (owned) group(pvc.metadata.namespace!).disks.push(diskNode(pvc, false))
+        if (isMachineDisk(pvc)) group(pvc.metadata.namespace!).disks.push(diskNode(pvc, false))
       }
-      const names = new Set([...groups.keys(), ...(cluster.canListNamespaces ? [] : cluster.namespaceNames)])
+      const names = new Set([...groups.keys(), ...(cluster.canListNamespaces ? [] : inv.reachableNamespaces)])
       const children = [...names].sort().map<TreeNode>((ns) => {
         const g = groups.get(ns) ?? { vms: [], disks: [] }
         const kids = [...g.vms]
@@ -162,7 +168,8 @@ export function registerTreeViews(api: PluginApi) {
       const inv = useInventory()
       const cluster = useCluster()
       const vms = [...inv.vms.map((vm) => vmNode(vm, inv.vmiFor(vm))), ...inv.bareVmis.map(bareVmiNode)]
-      const disks = inv.pvcs.filter((p) => inv.dataVolumeFor(p) || p.metadata.ownerReferences?.some((o) => o.kind === 'DataVolume')).map((p) => diskNode(p))
+      const disks = inv.pvcs.filter(isMachineDisk).map((p) => diskNode(p))
+      const namespaces = cluster.canListNamespaces ? cluster.namespaceNames : inv.reachableNamespaces
       return datacenter([
         { key: 'type/vms', label: 'Virtual Machines', icon: faCubes, iconClass: 'text-fg-muted', hint: String(vms.length), children: vms },
         { key: 'type/nodes', label: 'Nodes', icon: faLayerGroup, iconClass: 'text-fg-muted', hint: String(inv.nodes.length), children: inv.nodes.map((n) => nodeNode(n, [])) },
@@ -172,8 +179,8 @@ export function registerTreeViews(api: PluginApi) {
           label: 'Namespaces',
           icon: faFolder,
           iconClass: 'text-fg-muted',
-          hint: String(cluster.namespaces.length),
-          children: cluster.namespaces.map((ns) => ({ key: `ns/${ns.name}`, label: ns.name, icon: faFolder, iconClass: 'text-accent/80', to: { kind: 'namespace', name: ns.name } })),
+          hint: String(namespaces.length),
+          children: namespaces.map((ns) => ({ key: `ns/${ns}`, label: ns, icon: faFolder, iconClass: 'text-accent/80', to: { kind: 'namespace', name: ns } })),
         },
       ])
     },

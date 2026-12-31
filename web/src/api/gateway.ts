@@ -79,18 +79,18 @@ class Gateway {
   private seq = 0
   private pending = new Map<string, Pending>()
   private subs = new Map<string, Sub>()
-  private queue: string[] = []
+  /** What waits for the connection, by id: a call that gives up takes its frame along. */
+  private queue = new Map<string, object>()
   private attempts = 0
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
-  private pingTimer: ReturnType<typeof setInterval> | null = null
+  private pingTimer: ReturnType<typeof setInterval> | undefined
   private helloWaiters: Array<(hello: Hello) => void> = []
 
-  /** Runs after every (re)connection, before queued frames are flushed. */
-  onOpen: ((hello: Hello, reconnect: boolean) => Promise<void>) | null = null
+  /** Runs after every (re)connection, before queued frames are flushed. If it throws, the connection is made again. */
+  onOpen: (() => Promise<void>) | null = null
   /** The server reports the session has expired. */
   onSessionExpired: (() => void) | null = null
 
-  private everOpened = false
   private ready = false
 
   url(path = '/ws'): string {
@@ -105,20 +105,40 @@ class Gateway {
     const socket = new WebSocket(this.url())
     this.socket = socket
 
-    socket.onmessage = (event) => this.receive(event.data)
-    socket.onclose = () => {
-      if (this.socket !== socket) return
-      this.socket = null
-      this.ready = false
-      this.state.value = 'closed'
-      if (this.pingTimer) clearInterval(this.pingTimer)
-      for (const [id, pending] of this.pending) {
-        clearTimeout(pending.timer)
-        pending.reject({ code: 'Disconnected', status: 0, message: 'the connection to the server was lost' })
-        this.pending.delete(id)
-      }
-      this.scheduleReconnect()
+    socket.onmessage = (event) => {
+      if (this.socket === socket) void this.receive(socket, event.data)
     }
+    socket.onclose = () => {
+      if (this.socket === socket) this.lost()
+    }
+  }
+
+  private lost() {
+    this.socket = null
+    this.ready = false
+    this.state.value = 'closed'
+    this.latency.value = null
+    clearInterval(this.pingTimer)
+    this.queue.clear()
+    for (const [id, pending] of this.pending) {
+      clearTimeout(pending.timer)
+      pending.reject({ code: 'Disconnected', status: 0, message: 'the connection to the server was lost' })
+      this.pending.delete(id)
+    }
+    this.scheduleReconnect()
+  }
+
+  /** Give this connection up. A dead one can take minutes to close, so nothing waits for that. */
+  private abandon() {
+    const socket = this.socket!
+    this.lost()
+    socket.close()
+  }
+
+  /** Start over on a new connection: the session is resumed and every subscription made again. */
+  reconnect() {
+    this.abandon()
+    this.connect()
   }
 
   private scheduleReconnect() {
@@ -131,13 +151,13 @@ class Gateway {
     }, delay)
   }
 
-  /** Resolves once the server has said hello. */
+  /** Resolves once the server has said hello and the session, if there is one, is back. */
   whenHello(): Promise<Hello> {
-    if (this.hello.value && this.state.value === 'open') return Promise.resolve(this.hello.value)
+    if (this.hello.value && this.ready) return Promise.resolve(this.hello.value)
     return new Promise((resolve) => this.helloWaiters.push(resolve))
   }
 
-  private async receive(raw: string) {
+  private async receive(socket: WebSocket, raw: string) {
     let frame: any
     try {
       frame = JSON.parse(raw)
@@ -147,21 +167,23 @@ class Gateway {
 
     switch (frame.op) {
       case 'hello': {
-        const reconnect = this.everOpened
-        this.everOpened = true
         this.attempts = 0
         this.hello.value = frame as Hello
         this.state.value = 'open'
         // Sign-in is resumed before anything else is sent, so a subscription
         // restored after a reconnect does not race its own authentication.
         try {
-          await this.onOpen?.(frame as Hello, reconnect)
+          await this.onOpen?.()
         } catch {
-          /* the session store reports its own failures */
+          // Whether there is a session is not known. Try again from the start.
+          if (this.socket === socket) this.abandon()
         }
+        // Lost meanwhile: what waits is for the connection that follows.
+        if (this.socket !== socket) return
         this.ready = true
-        for (const queued of this.queue.splice(0)) this.socket?.send(queued)
-        for (const sub of this.subs.values()) if (!sub.closed) this.sendSubscribe(sub)
+        for (const queued of this.queue.values()) socket.send(JSON.stringify(queued))
+        this.queue.clear()
+        for (const sub of this.subs.values()) this.sendSubscribe(sub)
         for (const waiter of this.helloWaiters.splice(0)) waiter(frame as Hello)
         this.startPing()
         break
@@ -210,22 +232,21 @@ class Gateway {
   }
 
   private startPing() {
-    if (this.pingTimer) clearInterval(this.pingTimer)
     this.pingTimer = setInterval(async () => {
       const started = performance.now()
       try {
         await this.raw('ping', {}, 10000)
         this.latency.value = Math.round(performance.now() - started)
-      } catch {
-        this.latency.value = null
+      } catch (error) {
+        // No answer although nothing closed: a laptop that slept, a router that forgot.
+        if ((error as RpcError).code === 'Timeout') this.abandon()
       }
     }, 20000)
   }
 
-  private send(frame: object, immediate = false) {
-    const text = JSON.stringify(frame)
-    if (this.socket && this.state.value === 'open' && (this.ready || immediate)) this.socket.send(text)
-    else this.queue.push(text)
+  private send(frame: { id: string; op: string; [key: string]: unknown }, immediate = false) {
+    if (this.socket && this.state.value === 'open' && (this.ready || immediate)) this.socket.send(JSON.stringify(frame))
+    else this.queue.set(frame.id, frame)
   }
 
   private raw(op: string, extra: object, timeout: number, immediate = false): Promise<any> {
@@ -233,6 +254,7 @@ class Gateway {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id)
+        this.queue.delete(id)
         reject({ code: 'Timeout', status: 0, message: `no answer from the server after ${timeout / 1000}s` })
       }, timeout)
       this.pending.set(id, { resolve, reject, timer })

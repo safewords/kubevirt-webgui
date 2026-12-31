@@ -68,10 +68,11 @@ test('tags, shown in the Tag View', { timeout: 120_000 }, () => capture(gui, 'op
   assert.ok(labels)
 
   await page.locator('aside select').first().selectOption('tag')
-  const tree = page.locator('nav[role=tree]')
+  const tree = page.locator('[role=tree]')
   const group = tree.locator('[role=treeitem]', { hasText: 'e2e-web' }).first()
   await group.waitFor({ timeout: 30_000 })
-  await group.getByText(NAME, { exact: true }).first().waitFor({ timeout: 15_000 })
+  // The tree's lines are siblings: what is in the group comes after it.
+  await group.locator('xpath=following-sibling::*').getByText(NAME, { exact: true }).first().waitFor({ timeout: 15_000 })
   await page.locator('aside select').first().selectOption('server')
 }))
 
