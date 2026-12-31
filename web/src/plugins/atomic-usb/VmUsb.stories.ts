@@ -46,6 +46,46 @@ export const AttachOne: Story = {
   },
 }
 
+/** Only what the button would do. */
+export const DoubleClick: Story = {
+  async play({ canvas }) {
+    await userEvent.dblClick(await row(canvas, /Meter/))
+    await userEvent.dblClick(await row(canvas, /Serial radio.*Available/))
+    await expect(screen.queryByRole('dialog')).toBeNull()
+    const adapter = await row(canvas, /1209:0003/)
+    await userEvent.dblClick(adapter)
+    await expect(await screen.findByText(/has no usable serial, so it is only recognised by its name/)).toBeVisible()
+    await expect(adapter).toHaveClass('selected')
+    await confirmIt('Cancel')
+    await expect(calls('usb.attach')).toEqual([])
+  },
+}
+
+/** KubeVirt opens the way in only for machines that ask for it. */
+export const RedirectionIsOff: Story = {
+  args: { on: { kind: 'vm', name: 'build-runner', namespace: NAMESPACE } },
+  async play({ canvas }) {
+    await expect(await canvas.findByText('USB redirection is not enabled on this VM')).toBeVisible()
+    const drive = await row(canvas, /Backup drive/)
+    await expect(within(drive).getByRole('button', { name: 'Attach' })).toBeDisabled()
+    await userEvent.dblClick(drive)
+    await expect(screen.queryByRole('dialog')).toBeNull()
+
+    const enable = canvas.getByRole('button', { name: 'Enable' })
+    await waitFor(() => expect(enable).toBeEnabled())
+    await userEvent.click(enable)
+    await confirmIt('Cancel')
+    await userEvent.click(enable)
+    await confirmIt('Enable')
+    await waitFor(() => expect(canvas.queryByText('USB redirection is not enabled on this VM')).toBeNull())
+    await expect(calls('resource.patch')).toHaveLength(1)
+
+    await userEvent.click(within(await row(canvas, /Backup drive/)).getByRole('button', { name: 'Attach' }))
+    await expect(await screen.findByText(/appears in the guest when the VM starts/)).toBeVisible()
+    await confirmIt('Cancel')
+  },
+}
+
 /** The setting is there, and the machine has been running since before. */
 export const NeedsARestart: Story = {
   parameters: { app: { objects: () => usbObjects().map((o) => (o.kind === 'VirtualMachineInstance' && o.metadata.name === 'web-1' ? { ...o, spec: { ...o.spec, domain: { ...o.spec.domain, devices: {} } } } : o)) } },

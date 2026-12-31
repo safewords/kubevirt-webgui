@@ -58,8 +58,11 @@ async function enablePassthrough() {
   )
 }
 
+const attachable = (device: KObject) => passthrough.value && !device.status?.attachedTo && device.status?.phase === 'Available'
+
 async function attach(device: KObject) {
-  if (device.status?.attachedTo) return
+  // A double click gets here too, whatever the button says.
+  if (!attachable(device)) return
   const when = !props.ctx.related.vmi ? 'when the VM starts' : needsRestart.value ? 'after the VM is restarted' : 'right away'
   const guest = when === 'right away' ? 'the running guest' : 'the guest'
   const known = followable(device) ? 'The claim follows the device to any node it is plugged into.' : 'The device has no usable serial, so it is only recognised by its name.'
