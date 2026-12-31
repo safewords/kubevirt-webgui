@@ -114,3 +114,13 @@ it('offers the bus a disk has, also when it is an unusual one', async () => {
   const buses = (await opened(() => hardware.editDisk(ctx, 'iso'))).fields[0].options
   expect(buses.map((o: any) => o.value)).toEqual(['sata', 'scsi', 'usb'])
 })
+
+it('keeps the model of a watchdog it changes', async () => {
+  await machine({ domain: { devices: { watchdog: { name: 'dog', diag288: { action: 'poweroff' } } } } })
+  expect((await opened(() => hardware.editWatchdog(ctx))).current()).toEqual({ action: 'poweroff' })
+  await save(() => hardware.editWatchdog(ctx), { action: 'reset' })
+  expect(spec().domain.devices.watchdog).toEqual({ name: 'dog', diag288: { action: 'reset' } })
+  await machine()
+  await save(() => hardware.editWatchdog(ctx), { action: 'shutdown' })
+  expect(spec().domain.devices.watchdog).toEqual({ name: 'watchdog', i6300esb: { action: 'shutdown' } })
+})

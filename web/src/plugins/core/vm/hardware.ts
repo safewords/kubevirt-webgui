@@ -38,6 +38,8 @@ export interface HardwareRow {
   resizable?: boolean
 }
 
+const watchdogModel = (watchdog: any) => Object.keys(watchdog).find((k) => k !== 'name') ?? 'i6300esb'
+
 interface Lookups {
   pvc: (name: string) => KObject | null
 }
@@ -172,7 +174,7 @@ export function hardwareRows(spec: any, vmi: KObject | null, lookups: Lookups, f
     rows.push({ id: 'rng', kind: 'rng', icon: faDice, label: 'VirtIO RNG', value: '/dev/urandom', editable: false, removable: true })
   }
   if (devices.watchdog) {
-    const model = Object.keys(devices.watchdog).find((k) => k !== 'name') ?? 'i6300esb'
+    const model = watchdogModel(devices.watchdog)
     rows.push({ id: 'watchdog', kind: 'watchdog', icon: faDog, label: 'Watchdog', value: `${model}, action=${devices.watchdog[model]?.action ?? 'reset'}`, editable: true, removable: true })
   }
   for (const input of devices.inputs ?? []) {
@@ -555,20 +557,26 @@ export async function editWatchdog(ctx: ObjectContext, remove = false) {
     if (ok) await run('Remove watchdog', () => updateTemplate(ctx, () => ({ domain: { devices: { watchdog: null } } })))
     return
   }
+  const deviceOf = (devices: any) => devices?.watchdog ?? {}
+  const modelOf = (devices: any) => watchdogModel(deviceOf(devices))
   const result = await openDialog(FormDialog, {
     title: 'Watchdog',
     icon: faDog,
-    current: () => ({ action: domainOf(ctx).devices?.watchdog?.i6300esb?.action ?? 'reset' }),
+    current: () => {
+      const { devices } = domainOf(ctx)
+      return { action: deviceOf(devices)[modelOf(devices)]?.action ?? 'reset' }
+    },
     fields: [
       {
         key: 'action',
         label: 'Action when the guest stops responding',
         type: 'select',
         options: [{ value: 'reset', label: 'Reset' }, { value: 'poweroff', label: 'Power off' }, { value: 'shutdown', label: 'Shut down' }],
-        hint: 'Emulates an Intel 6300ESB; the guest must run a watchdog daemon.',
+        hint: `Emulates ${modelOf(domainOf(ctx).devices) === 'i6300esb' ? 'an Intel 6300ESB' : modelOf(domainOf(ctx).devices)}; the guest must run a watchdog daemon.`,
       },
     ],
-    submit: (v: Record<string, any>) => updateTemplate(ctx, (spec) => ({ domain: { devices: { watchdog: { name: spec.domain?.devices?.watchdog?.name ?? 'watchdog', i6300esb: { action: v.action } } } } })),
+    submit: (v: Record<string, any>) =>
+      updateTemplate(ctx, ({ domain }) => ({ domain: { devices: { watchdog: { name: deviceOf(domain?.devices).name ?? 'watchdog', [modelOf(domain?.devices)]: { action: v.action } } } } })),
   })
   if (result) done('Watchdog')
 }
