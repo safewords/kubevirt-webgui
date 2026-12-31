@@ -35,6 +35,12 @@ describe('the address of a node', () => {
     expect(nodeAddress([])).toBeUndefined()
   })
 
+  it('is not that of a node that is down, unless they all are', () => {
+    const down = (n: KObject) => ({ ...n, status: { ...n.status, conditions: [condition('Ready', 'Unknown')] } })
+    expect(nodeAddress([down(outside), inside])).toBe('192.0.2.11')
+    expect(nodeAddress([down(outside), down(inside)])).toBe('198.51.100.11')
+  })
+
 })
 
 describe('where it is reached', () => {

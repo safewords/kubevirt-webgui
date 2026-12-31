@@ -1,5 +1,6 @@
 /** Which Services expose a VM, and where they are reached. */
 import type { KObject } from '@/api/types'
+import { isTrue } from '@/util/kubevirt'
 
 /** The label virt-launcher pods carry with their VM's name. */
 export const VM_NAME_LABEL = 'vm.kubevirt.io/name'
@@ -33,7 +34,8 @@ export function externalAddresses(service: KObject): string[] {
 
 /** The address to reach node ports at: a public one where a node has it. Every node answers, so one is enough. */
 export function nodeAddress(nodes: KObject[]): string | undefined {
-  const [node] = nodes
+  // Every node that is up, that is; one that is not only when there is no other.
+  const [node] = [...nodes].sort((a, b) => Number(isTrue(b, 'Ready')) - Number(isTrue(a, 'Ready')))
   const addresses: Array<{ type: string; address: string }> = node?.status?.addresses ?? []
   return (addresses.find((a) => a.type === 'ExternalIP') ?? addresses.find((a) => a.type === 'InternalIP'))?.address
 }
