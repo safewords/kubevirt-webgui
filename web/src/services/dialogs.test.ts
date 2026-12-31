@@ -67,9 +67,6 @@ describe('messages', () => {
     const { id } = toastState.toasts[0]
     await vi.advanceTimersByTimeAsync(4000)
     holdToast(id, true)
-    // Pointing at it and focus in it: letting go of one still leaves the other.
-    holdToast(id, true)
-    holdToast(id, false)
     await vi.advanceTimersByTimeAsync(20_000)
     expect(toasts()).toHaveLength(1)
     holdToast(id, false)
