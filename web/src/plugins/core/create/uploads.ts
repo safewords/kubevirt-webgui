@@ -131,9 +131,8 @@ async function transfer(job: UploadJob, file: File, path: string) {
     if (message.done) {
       job.sent = job.total
       job.status = 'processing'
-      const tasks = useTasks()
-      const result = job.task ? await tasks.wait(job.task) : null
-      if (result && result.status !== 'ok') {
+      const result = await useTasks().wait(job.task!)
+      if (result.status !== 'ok') {
         fail(result.message ?? 'CDI could not process the image')
       } else {
         job.status = 'done'
@@ -153,7 +152,7 @@ async function transfer(job: UploadJob, file: File, path: string) {
           socket.send(buffer)
           job.sent = await acked
           const seconds = (performance.now() - started) / 1000
-          job.rate = seconds > 0 ? job.sent / seconds : 0
+          job.rate = job.sent / Math.max(seconds, 0.001)
         }
       } catch (e) {
         // The file was moved, changed or on a drive that is gone.
