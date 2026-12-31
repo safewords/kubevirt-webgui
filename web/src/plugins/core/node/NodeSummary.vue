@@ -3,8 +3,10 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import { faServer, faMicrochip } from '@fortawesome/free-solid-svg-icons'
 import type { ObjectContext } from '@/plugins/registry'
 import type { MetricSample } from '@/api/types'
-import { gateway } from '@/api/gateway'
+import { gateway, type RpcError, type Subscription } from '@/api/gateway'
 import Gauge from '@/components/ui/Gauge.vue'
+import LoadError from '@/components/ui/LoadError.vue'
+import Notice from '@/components/ui/Notice.vue'
 import TimeChart from '@/components/ui/TimeChart.vue'
 import { bytes, cores, quantity, age } from '@/util/format'
 import { nodeReady, nodeRoles } from '@/util/kubevirt'
@@ -14,13 +16,27 @@ const props = defineProps<{ ctx: ObjectContext }>()
 const node = computed(() => props.ctx.object)
 
 const samples = ref<MetricSample[]>([])
-const sub = gateway.subscribe('metrics.node', { name: props.ctx.name }, (event) => {
-  if (event.type === 'history') samples.value = event.samples
-  else if (event.type === 'sample') {
-    const last = samples.value[samples.value.length - 1]
-    if (!last || last.ts !== event.sample.ts) samples.value = [...samples.value.slice(-719), event.sample]
-  }
-})
+/** Why there is no usage to show: refused for good, or not there for now. */
+const refused = ref<RpcError | null>(null)
+const missing = ref<string | null>(null)
+let sub: Subscription
+function measure() {
+  refused.value = null
+  sub = gateway.subscribe(
+    'metrics.node',
+    { name: props.ctx.name },
+    (event) => {
+      missing.value = event.type === 'idle' ? 'metrics-server has no measurements of this node.' : event.type === 'error' ? `The usage could not be read, and is tried again: ${event.error.message}` : null
+      if (event.type === 'history') samples.value = event.samples
+      else if (event.type === 'sample') {
+        const last = samples.value[samples.value.length - 1]
+        if (!last || last.ts !== event.sample.ts) samples.value = [...samples.value.slice(-719), event.sample]
+      }
+    },
+    (error) => (refused.value = error ?? null),
+  )
+}
+measure()
 onBeforeUnmount(() => sub.close())
 
 const latest = computed(() => samples.value[samples.value.length - 1] ?? null)
@@ -67,6 +83,8 @@ const cpuModel = computed(() => Object.keys(node.value?.metadata.labels ?? {}).f
     <div class="card">
       <div class="card-header"><Fa :icon="faMicrochip" class="text-fg-muted" /> Usage</div>
       <div class="space-y-4 p-3">
+        <LoadError v-if="refused" what="the usage of this node" :error="refused" @retry="measure" />
+        <Notice v-else-if="missing" kind="info">{{ missing }}</Notice>
         <Gauge label="CPU" :value="latest && cpuCap ? latest.cpu / cpuCap : null" :detail="`${latest ? cores(latest.cpu) : '—'} of ${cores(cpuCap)} cores`" />
         <Gauge label="Memory" :value="latest && memCap ? latest.memory / memCap : null" :detail="`${latest ? bytes(latest.memory) : '—'} of ${bytes(memCap)}`" />
         <dl class="kv">

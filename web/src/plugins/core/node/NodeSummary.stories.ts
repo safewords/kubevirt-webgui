@@ -62,6 +62,42 @@ export const NotReady: Story = {
   },
 }
 
+/** A cluster without metrics-server, or a node it has not reached. */
+export const NothingMeasured: Story = {
+  async play({ canvas }) {
+    await expect(await canvas.findByText('metrics-server has no measurements of this node.')).toBeVisible()
+  },
+}
+
+/** Trouble that passes: the message goes when a measurement comes. */
+export const UsageFailsForAMoment: Story = {
+  parameters: {
+    app: {
+      gateway: {
+        'metrics.node': ({ emit }: any) => {
+          emit({ type: 'error', error: { code: 'ServiceUnavailable', status: 503, message: 'the server is currently unable to handle the request' } })
+          setTimeout(() => emit({ type: 'sample', sample: { ts: Date.now(), cpu: 8, memory: 1024 ** 3 } }), 300)
+        },
+      },
+    },
+  },
+  async play({ canvas }) {
+    await expect(await canvas.findByText(/could not be read, and is tried again: the server is currently unable/)).toBeVisible()
+    await expect(await canvas.findByText('8.00 of 32.0 cores')).toBeVisible()
+    await expect(canvas.queryByText(/is tried again/)).toBeNull()
+  },
+}
+
+/** Refused for good: said once, and tried again on request. */
+export const UsageRefused: Story = {
+  parameters: { app: { gateway: { 'metrics.node': ({ end }: any) => end({ code: 'Forbidden', status: 403, message: 'nodes.metrics.k8s.io "heron" is forbidden' }) } } },
+  async play({ canvas }) {
+    await expect(await canvas.findByText('You may not see the usage of this node')).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(calls('metrics.node')).toHaveLength(2))
+  },
+}
+
 /** Joined a second ago: nothing about it is known yet. */
 export const JustJoined: Story = {
   parameters: { app: { objects: () => [...others('heron'), { ...node('heron'), metadata: { name: 'heron', uid: 'new', creationTimestamp: new Date().toISOString() }, spec: {}, status: {} }] } },
