@@ -147,9 +147,10 @@ redeeming it removes it.
 The ack after every chunk is the backpressure. A browser reads a local file far
 faster than Ceph can write it, so without it a multi-gigabyte ISO would be
 buffered somewhere; with it, memory stays flat and the browser advances only as
-fast as the storage does. Chunks are 4 MiB. The server streams them straight
-into one `POST /v1beta1/upload-async` request to CDI's upload proxy, with the
-declared size as `Content-Length`.
+fast as the storage does. Chunks are 1 MiB, the
+largest frame the server takes. The server streams them straight into one
+`POST /v1beta1/upload-async` request to CDI's upload proxy, with the declared
+size as `Content-Length`.
 
 Reaching that proxy is the fiddly part. Its token is read from the
 `Authorization` header, which the API server strips when it proxies a service,

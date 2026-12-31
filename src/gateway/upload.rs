@@ -37,6 +37,7 @@ use hyper::body::Frame;
 use hyper_util::rt::TokioIo;
 use rainier_framework::http::Request as HttpRequest;
 use rainier_framework::prelude::{Result as RainierResult, WebSocketHandler};
+use rainier_framework::server::upgrade::MAX_MESSAGE_BYTES;
 use rainier_framework::websocket::{Message, Socket, SocketId};
 use rustls_pki_types::pem::PemObject;
 use rustls_pki_types::{CertificateDer, ServerName};
@@ -49,9 +50,9 @@ use crate::cluster::Kube;
 use crate::cluster::paths::{ResourceRef, with_query};
 use crate::state::State;
 
-/// Suggested chunk size: large enough to be quick, small enough that an ack
-/// arrives often.
-pub const CHUNK_SIZE: usize = 4 * 1024 * 1024;
+/// Suggested chunk size: the largest message the framework takes. It cuts off a
+/// browser that sends more in one.
+pub const CHUNK_SIZE: usize = MAX_MESSAGE_BYTES;
 
 const TICKET_TTL: Duration = Duration::from_secs(120);
 const READY_TIMEOUT: Duration = Duration::from_mins(15);

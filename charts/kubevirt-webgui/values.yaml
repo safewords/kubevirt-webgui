@@ -80,9 +80,9 @@ settings:
   # Override the API server address. Empty uses the in-cluster one.
   kubeApiServer: ""
 
-  # Largest WebSocket frame accepted, in bytes. Uploads are chunked well below
-  # this; raising it mostly raises what a client can make the server allocate.
-  maxFrameBytes: 16777216
+  # Largest call accepted over the WebSocket, in bytes. 1 MiB is also the most:
+  # the server disconnects a client that sends more in one frame.
+  maxFrameBytes: 1048576
 
   # Built-in server extensions to switch off by name, e.g. ["atomic-usb"].
   # Extensions already hide themselves when the cluster lacks their APIs; this

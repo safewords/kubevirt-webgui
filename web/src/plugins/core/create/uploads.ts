@@ -142,7 +142,7 @@ async function transfer(job: UploadJob, file: File, path: string) {
     }
     if (message.ready) {
       job.status = 'uploading'
-      const chunkSize: number = message.chunkSize ?? 4 * 1024 * 1024
+      const chunkSize: number = message.chunkSize ?? 1024 * 1024
       const started = performance.now()
       try {
         for (let offset = 0; offset < file.size; offset += chunkSize) {

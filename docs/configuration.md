@@ -68,7 +68,7 @@ from its own environment. Credentials come from whoever signed in.
 | `GUI_PLUGIN_URLS` | — | Comma-separated URLs of browser plugins to load at runtime. See [browser plugins](extending/browser-plugins.md). |
 | `GUI_PLUGIN_DIR` | — | A directory on the server whose files are served under `/plugins/`. Paths are checked; a plugin cannot escape the directory. |
 | `GUI_DISABLED_EXTENSIONS` | — | Comma-separated built-in extensions to switch off by name. Extensions already hide themselves when their APIs are missing — this is for hiding one whose APIs are present. |
-| `GUI_MAX_FRAME_BYTES` | `16777216` | Largest WebSocket frame accepted, minimum 65536. |
+| `GUI_MAX_FRAME_BYTES` | `1048576` | Largest call accepted over the WebSocket, minimum 65536. 1 MiB is also the most: the server disconnects a client that sends more in one frame. |
 
 ## Uploads and CDI
 
@@ -134,7 +134,7 @@ these are the ones most installs touch.
 | `settings.consoleTicketTtl` | `60` | `CONSOLE_TICKET_TTL` |
 | `settings.allowedOrigins` | `[]` | `GUI_ALLOWED_ORIGINS` |
 | `settings.disabledExtensions` | `[]` | `GUI_DISABLED_EXTENSIONS` |
-| `settings.maxFrameBytes` | `16777216` | `GUI_MAX_FRAME_BYTES` |
+| `settings.maxFrameBytes` | `1048576` | `GUI_MAX_FRAME_BYTES` |
 | `settings.kubeContext` / `settings.kubeApiServer` | `""` | `KUBE_CONTEXT` / `KUBE_API_SERVER` |
 | `plugins.urls` / `plugins.directory` | `[]` / `""` | `GUI_PLUGIN_URLS` / `GUI_PLUGIN_DIR` |
 | `proxmox.allowedHosts` | `[]` | `PROXMOX_ALLOWED_HOSTS` |

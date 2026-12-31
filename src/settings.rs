@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use rainier_framework::config::Env;
+use rainier_framework::server::upgrade::MAX_MESSAGE_BYTES;
 use secrecy::SecretString;
 
 /// Everything the application reads from its environment.
@@ -81,7 +82,8 @@ impl Settings {
             plugin_urls: list(env, "GUI_PLUGIN_URLS"),
             plugin_dir: optional(env, "GUI_PLUGIN_DIR").map(std::path::PathBuf::from),
             disabled_extensions: list(env, "GUI_DISABLED_EXTENSIONS"),
-            max_frame_bytes: env.int("GUI_MAX_FRAME_BYTES", 16 * 1024 * 1024).max(64 * 1024) as usize,
+            max_frame_bytes: (env.int("GUI_MAX_FRAME_BYTES", 1024 * 1024).max(64 * 1024) as usize)
+                .min(MAX_MESSAGE_BYTES),
             proxmox_allowed_hosts: list(env, "PROXMOX_ALLOWED_HOSTS"),
             ceph_metrics_urls: list(env, "CEPH_METRICS_URLS"),
             ceph_dashboard_urls: list(env, "CEPH_DASHBOARD_URLS"),

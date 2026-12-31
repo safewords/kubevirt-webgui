@@ -36,7 +36,8 @@ echoes, so answers can arrive in any order.
 Calls are dispatched as independent tasks, so a `vm.migrate` that takes minutes
 never holds up a `resource.get` sent after it (`src/gateway/mod.rs`).
 
-A frame larger than `GUI_MAX_FRAME_BYTES` (16 MiB by default) is refused with
+A frame larger than 1 MiB ends the connection. With a lower
+`GUI_MAX_FRAME_BYTES`, one between the two is refused with
 `BadRequest: frame too large`, answered to the call's `id`.
 
 ## The hello frame
