@@ -49,6 +49,7 @@ const totals = computed(() => {
 function size(claim: KObject): number {
   return quantity(claim.status?.capacity?.storage ?? claim.spec?.resources?.requests?.storage)
 }
+const created = (o: KObject) => Date.parse(o.metadata.creationTimestamp!)
 
 const vmColumns: Column<KObject>[] = [
   { key: 'name', label: 'Name', value: (v) => v.metadata.name },
@@ -56,7 +57,7 @@ const vmColumns: Column<KObject>[] = [
   { key: 'node', label: 'Node', value: (v) => inv.vmiFor(v)?.status?.nodeName ?? '' },
   { key: 'cpu', label: 'vCPU', align: 'right', value: (v) => vcpus(templateSpec(v)) },
   { key: 'memory', label: 'Memory', align: 'right', value: (v) => memoryBytes(templateSpec(v)) },
-  { key: 'age', label: 'Age', value: (v) => age(v.metadata.creationTimestamp) },
+  { key: 'age', label: 'Age', value: (v) => Date.now() - created(v) },
 ]
 const diskColumns: Column<KObject>[] = [
   { key: 'name', label: 'Name', value: (p) => p.metadata.name },
@@ -64,7 +65,7 @@ const diskColumns: Column<KObject>[] = [
   { key: 'size', label: 'Size', align: 'right', value: size },
   { key: 'class', label: 'Storage class', value: (p) => p.spec?.storageClassName },
   { key: 'mode', label: 'Mode', value: (p) => [p.spec?.volumeMode ?? 'Filesystem', (p.spec?.accessModes ?? []).join(', ')].filter(Boolean).join(' · ') },
-  { key: 'age', label: 'Age', value: (p) => age(p.metadata.creationTimestamp) },
+  { key: 'age', label: 'Age', value: (p) => Date.now() - created(p) },
 ]
 </script>
 
@@ -101,12 +102,14 @@ const diskColumns: Column<KObject>[] = [
       <DataTable label="Virtual machines" :columns="vmColumns" :rows="vms" :row-key="(v) => v.metadata.uid" filterable empty-text="No virtual machines in this namespace" @activate="(v) => router.push(routeTo({ kind: 'vm', name: v.metadata.name, namespace: v.metadata.namespace }))">
         <template #cell-status="{ value }"><StateBadge :state="value as string" /></template>
         <template #cell-memory="{ value }">{{ bytes(value as number) }}</template>
+        <template #cell-age="{ row }">{{ age(row.metadata.creationTimestamp) }}</template>
       </DataTable>
     </section>
     <section>
       <h2 class="panel-title mb-2">Persistent volume claims</h2>
       <DataTable label="Persistent volume claims" :columns="diskColumns" :rows="disks" :row-key="(p) => p.metadata.uid" filterable empty-text="No disks in this namespace" @activate="(p) => router.push(routeTo({ kind: 'disk', name: p.metadata.name, namespace: p.metadata.namespace }))">
         <template #cell-size="{ value }">{{ bytes(value as number) }}</template>
+        <template #cell-age="{ row }">{{ age(row.metadata.creationTimestamp) }}</template>
       </DataTable>
     </section>
   </div>

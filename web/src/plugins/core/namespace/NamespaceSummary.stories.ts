@@ -78,6 +78,26 @@ export const DeletedWhileOpen: Story = {
   },
 }
 
+/** Five hours come before two days, though five is more than two. */
+export const SortedByAge: Story = {
+  parameters: {
+    app: {
+      objects: () => [
+        ...usualObjects().filter((o) => o.kind === 'Namespace'),
+        ...([['weeks', 20 * DAY], ['hours', 5 * HOUR], ['days', 2 * DAY]] as const).flatMap(([name, old]) => [stoppedVm(name, { metadata: { creationTimestamp: ago(old) } }), pvc(name, { metadata: { creationTimestamp: ago(old) } })]),
+      ],
+    },
+  },
+  async play({ canvas }) {
+    for (const name of ['Virtual machines', 'Persistent volume claims']) {
+      await waitFor(() => expect(names(canvas, name)).toHaveLength(3))
+      await userEvent.click(table(canvas, name).getByRole('button', { name: 'Age' }))
+      await waitFor(() => expect(names(canvas, name)).toEqual(['hours', 'days', 'weeks']))
+    }
+    await expect(table(canvas, 'Virtual machines').getByRole('cell', { name: /^2d/ })).toBeVisible()
+  },
+}
+
 export const LongNames: Story = {
   parameters: { app: { objects: () => [...usualObjects(), stoppedVm('a-machine-whose-name-uses-all-of-the-sixty-three-letters-allowed')] } },
 }
