@@ -122,7 +122,7 @@ export function schedulingHints(message: string, spec: any, nodes: KObject[] = [
     })
   }
   if (/untolerated taint/i.test(message)) {
-    hints.push({ problem: 'Some nodes carry a taint the VM does not tolerate — usually a node that is offline or shut down.', remedy: 'Bring the node back online, or add a toleration only if the taint is meant to be crossed.' })
+    hints.push({ problem: 'Some nodes carry a taint the VM does not tolerate. Usually that is a node that is offline or shut down.', remedy: 'Bring the node back online, or add a toleration only if the taint is meant to be crossed.' })
   }
   if (/were unschedulable|node\(s\) unschedulable/i.test(message)) {
     hints.push({ problem: 'Some nodes are cordoned (maintenance or offline).', remedy: 'Uncordon a node from its page once it is healthy.' })
@@ -156,12 +156,12 @@ export function templateSpec(object: KObject | null | undefined): any {
 }
 
 export function vcpus(spec: any): number {
-  const cpu = spec?.domain?.cpu ?? {}
-  const sockets = cpu.sockets ?? 1
-  const cores = cpu.cores ?? 1
-  const threads = cpu.threads ?? 1
-  if (!spec?.domain?.cpu && spec?.domain?.resources?.requests?.cpu) return Math.max(1, Math.ceil(quantity(spec.domain.resources.requests.cpu)))
-  return sockets * cores * threads
+  const { sockets, cores, threads } = spec?.domain?.cpu ?? {}
+  // A CPU model alone is no topology: KubeVirt then counts from the limit, or else the request.
+  const { limits, requests } = spec?.domain?.resources ?? {}
+  const reserved = limits?.cpu ?? requests?.cpu
+  if (!sockets && !cores && !threads && reserved) return Math.max(1, Math.ceil(quantity(reserved)))
+  return (sockets || 1) * (cores || 1) * (threads || 1)
 }
 
 export function memoryBytes(spec: any): number {

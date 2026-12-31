@@ -117,6 +117,11 @@ describe('what a machine has', () => {
     expect(k.vcpus({ domain: { resources: { requests: { cpu: '100m' } } } })).toBe(1)
     expect(k.vcpus({})).toBe(1)
   })
+  it('counts vCPUs from what is reserved when only the model is set', () => {
+    expect(k.vcpus({ domain: { cpu: { model: 'host-model' }, resources: { requests: { cpu: '4' } } } })).toBe(4)
+    expect(k.vcpus({ domain: { cpu: { model: 'host-model' }, resources: { limits: { cpu: '6' }, requests: { cpu: '4' } } } })).toBe(6)
+    expect(k.vcpus({ domain: { cpu: { cores: 2, model: 'host-model' }, resources: { requests: { cpu: '4' } } } })).toBe(2)
+  })
   it('counts memory', () => {
     expect(k.memoryBytes({ domain: { memory: { guest: '1Gi' } } })).toBe(1024 ** 3)
     expect(k.memoryBytes({ domain: { resources: { requests: { memory: '512Mi' } } } })).toBe(512 * 1024 ** 2)
