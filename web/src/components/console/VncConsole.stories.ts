@@ -47,6 +47,8 @@ export const Connecting: Story = {
   async play({ canvas }) {
     await expect(canvas.getByText('Connecting to virtual-machines/web-1…')).toBeVisible()
     await expect(canvas.getByRole('button', { name: 'Keys' })).toBeDisabled()
+    await pressed('Actual size')
+    await expect(canvas.getByRole('button', { name: 'Fit to window' })).toBeVisible()
   },
 }
 
@@ -122,6 +124,17 @@ export const Reconnected: Story = {
   },
 }
 
+/** Someone who is typing elsewhere keeps the keyboard. */
+export const DoesNotTakeTheKeyboard: Story = {
+  render: (args) => () => h('main', { class: 'h-96' }, [h('h1', { class: 'sr-only' }, 'web-1'), h('input', { 'aria-label': 'Search', class: 'input' }), h(VncConsole, args)]),
+  async play({ canvas }) {
+    const search = canvas.getByRole('textbox', { name: 'Search' })
+    search.focus()
+    await connected()
+    await expect(search).toHaveFocus()
+  },
+}
+
 /** Leaving the panel hangs up, and stops everything that was running. */
 export const Left: Story = {
   async play({ canvas }) {
@@ -175,6 +188,8 @@ export const NothingToPaste: Story = {
     await connected()
     await pressed('Paste')
     await waitFor(() => expect(canvas.getByRole('alert')).toHaveTextContent('There is no text on the clipboard.'))
+    await pressed('Reconnect')
+    await waitFor(() => expect(canvas.queryByRole('alert')).toBeNull())
   },
 }
 const refused = withClipboard(() => Promise.reject(new DOMException('Read permission denied.', 'NotAllowedError')))

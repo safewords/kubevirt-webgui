@@ -41,6 +41,16 @@ export const NotYet: Story = {
   },
 }
 
+export const Escaped: Story = {
+  args: { value: 'relay' },
+  async play() {
+    const user = await realUser()
+    await waitFor(() => expect(screen.getByLabelText('Name')).toHaveFocus())
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(closed).toHaveBeenCalledWith(undefined))
+  },
+}
+
 export const Phone: Story = { args: { multiline: true }, globals: { viewport: { value: 'phone320' } } }
 
 export const SeveralLines: Story = {

@@ -32,6 +32,17 @@ const entry = (name: string | RegExp) => screen.queryByRole('button', { name })
 
 export const Closed: Story = {}
 
+/** Closed again before it was even drawn. */
+export const ClickedTwice: Story = {
+  async play({ canvas }) {
+    const power = canvas.getByRole('button', { name: 'Power' })
+    power.click()
+    power.click()
+    await waitFor(() => expect(power).toHaveAttribute('aria-expanded', 'false'))
+    await expect(entry(/^Restart/)).toBeNull()
+  },
+}
+
 export const Chosen: Story = {
   async play({ canvas }) {
     const user = await realUser()

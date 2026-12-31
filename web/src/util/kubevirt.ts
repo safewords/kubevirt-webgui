@@ -44,7 +44,7 @@ export function vmState(vm: KObject | null | undefined, vmi?: KObject | null): V
       return 'error'
   }
   if (vmi?.status?.phase === 'Running') return 'running'
-  if (!vm && vmi) return vmi.status?.phase === 'Running' ? 'running' : 'starting'
+  if (!vm && vmi) return 'starting'
   return printable ? 'unknown' : 'stopped'
 }
 

@@ -52,7 +52,7 @@ export const FiguresUnavailable: Story = {
 }
 
 /** The rate is not known yet. */
-export const FewFigures: Story = { parameters: answering(moving({ total: 0, remaining: 0, transferRate: 0 })) }
+export const FewFigures: Story = { parameters: answering(moving({ transferRate: 0 })) }
 
 export const NotMigrating: Story = {
   parameters: answering({ migrating: false }),

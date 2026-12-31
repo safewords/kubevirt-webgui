@@ -125,6 +125,15 @@ export const InADialog: Story = {
 }
 
 /** Its colours follow the theme while it is open. */
+export const Dark: Story = {
+  beforeEach({ args }) {
+    Object.assign(state, { text: args.modelValue, readonly: args.readonly })
+    document.documentElement.classList.add('dark')
+    return () => document.documentElement.classList.remove('dark')
+  },
+  play: ({ canvasElement }) => expect(getComputedStyle(canvasElement.querySelector('.cm-line span')!).color).not.toBe('rgb(0, 0, 204)'),
+}
+
 export const ThemeSwitched: Story = {
   async play({ canvasElement }) {
     const colour = () => getComputedStyle(canvasElement.querySelector('.cm-line span')!).color

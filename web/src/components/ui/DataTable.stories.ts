@@ -66,6 +66,15 @@ export const ToRead: Story = {
   },
 }
 
+/** A column whose order would say nothing has no button. */
+export const NotSortable: Story = {
+  args: { columns: [columns[0], { ...columns[1], sortable: false }] },
+  async play({ canvas }) {
+    await expect(canvas.getByRole('columnheader', { name: 'Node' })).toBeVisible()
+    await expect(canvas.queryByRole('button', { name: 'Node' })).toBeNull()
+  },
+}
+
 /** Up, down, and back to the order the rows came in. Numbers inside names count as numbers. */
 export const Sorted: Story = {
   async play({ canvas, canvasElement }) {

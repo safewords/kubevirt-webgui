@@ -126,6 +126,8 @@ export const NotClosable: Story = {
     for (let i = 0; i < 4; i++) await user.keyboard('{Escape}')
     await user.click(page(), { position: { x: 5, y: 5 } })
     await new Promise((resolve) => setTimeout(resolve, 50))
+    ;(page() as HTMLDialogElement).close()
+    await new Promise((resolve) => setTimeout(resolve, 50))
     await expect(page()).toBeVisible()
     await expect(closed).not.toHaveBeenCalled()
   },

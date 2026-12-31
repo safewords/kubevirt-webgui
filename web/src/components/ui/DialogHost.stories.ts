@@ -64,6 +64,11 @@ export const StaysWhileFocused: Story = {
     await userEvent.hover(saved)
     button.focus()
     await userEvent.unhover(saved)
+    // Going from one to the next and back is not leaving.
+    toast('info', 'Another', undefined, undefined, 60_000)
+    await screen.findByText('Another')
+    screen.getAllByRole('button', { name: 'Dismiss' })[1].focus()
+    button.focus()
     await wait(1000)
     await expect(saved).toBeVisible()
     await userEvent.keyboard('{Enter}')

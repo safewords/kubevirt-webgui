@@ -36,7 +36,7 @@ const emit = defineEmits<{ select: [row: T]; activate: [row: T] }>()
 
 // Rows do something only where the screen listens. The first cell is then a
 // real button, so a keyboard reaches what a click on the row does.
-const listeners = getCurrentInstance()!.vnode.props ?? {}
+const listeners = getCurrentInstance()!.vnode.props!
 const selectable = 'onSelect' in listeners
 const interactive = selectable || 'onActivate' in listeners
 
