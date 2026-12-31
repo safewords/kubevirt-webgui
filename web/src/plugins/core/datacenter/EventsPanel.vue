@@ -1,31 +1,20 @@
 <script setup lang="ts">
 /** Every Kubernetes event the user can see, cluster-wide. */
 import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { RouterLink } from 'vue-router'
 import { faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
 import type { ObjectContext } from '@/plugins/registry'
 import type { KObject } from '@/api/types'
-import { useInventory } from '@/plugins/core/inventory'
-import { useMultiWatch } from '@/stores/watch'
-import { can } from '@/stores/access'
 import DataTable, { type Column } from '@/components/ui/DataTable.vue'
-import Notice from '@/components/ui/Notice.vue'
 import { age, dateTime } from '@/util/format'
 import { routeTo, type ObjectRef } from '@/util/nav'
+import { plural, useNow, useScopedWatch } from './helpers'
+import LoadState from './LoadState.vue'
 
 defineProps<{ ctx: ObjectContext }>()
-const inv = useInventory()
-const router = useRouter()
-
-const scope = computed(() => {
-  const allowed = can({ verb: 'list', group: '', resource: 'events' })
-  if (allowed === undefined) return undefined
-  return allowed ? null : inv.reachableNamespaces
-})
-const events = useMultiWatch(
-  () => (scope.value === undefined ? null : { apiVersion: 'v1', resource: 'events' }),
-  () => (scope.value === undefined ? [] : scope.value),
-)
+const events = useScopedWatch(() => 'v1', '', 'events')
+// Ages move on while no new event comes in.
+const now = useNow(10_000)
 
 const warningsOnly = ref(false)
 const virtOnly = ref(true)
@@ -39,7 +28,8 @@ const VIRT_KINDS = new Set([
 const timestamp = (e: KObject) => Date.parse(e.lastTimestamp ?? e.series?.lastObservedTime ?? e.eventTime ?? e.metadata.creationTimestamp ?? '') || 0
 const isVirt = (e: KObject) => VIRT_KINDS.has(e.involvedObject?.kind) || /^(virt-launcher|importer|cdi-upload|hp-volume)-/.test(e.involvedObject?.name ?? '')
 
-const kinds = computed(() => [...new Set(events.items.value.map((e) => e.involvedObject?.kind).filter(Boolean))].sort())
+// The chosen kind stays in the list when its last event expires.
+const kinds = computed(() => [...new Set([...events.items.value.map((e) => e.involvedObject?.kind), kind.value].filter(Boolean))].sort())
 const rows = computed(() =>
   events.items.value.filter((e) => (!warningsOnly.value || e.type === 'Warning') && (!virtOnly.value || isVirt(e)) && (!kind.value || e.involvedObject?.kind === kind.value)),
 )
@@ -73,45 +63,44 @@ function target(e: KObject): ObjectRef | null {
   }
 }
 
-function open(e: KObject) {
-  const t = target(e)
-  if (t) router.push(routeTo(t))
-}
 </script>
 
 <template>
   <div class="space-y-2 p-3">
-    <Notice v-if="events.error.value" kind="warning">{{ events.error.value.message }}</Notice>
+    <LoadState what="the events" :from="events" />
     <DataTable
+      v-if="!events.missing.value"
+      label="Events"
       :columns="columns"
       :rows="rows"
       :row-key="(e) => e.metadata.uid"
       filterable
       filter-placeholder="Filter events"
       :default-sort="{ key: 'time', dir: 'desc' }"
-      :loading="!events.synced.value"
-      empty-text="No events. Kubernetes keeps events for about an hour."
-      @activate="open"
+      :loading="events.loading.value"
+      :empty-text="events.items.value.length ? 'No events match these filters' : 'No events. Kubernetes keeps events for about an hour.'"
     >
       <template #toolbar>
         <label class="flex items-center gap-1.5"><input v-model="virtOnly" type="checkbox" class="accent-[var(--accent)]" /> Virtualization only</label>
         <label class="flex items-center gap-1.5"><input v-model="warningsOnly" type="checkbox" class="accent-[var(--accent)]" /> Warnings only</label>
-        <select v-model="kind" class="input w-48">
+        <select v-model="kind" class="input max-w-48" aria-label="Object kind">
           <option value="">All object kinds</option>
           <option v-for="k in kinds" :key="k" :value="k">{{ k }}</option>
         </select>
-        <span class="chip" :class="warnings ? 'bg-warn/15 text-warn' : ''"><Fa :icon="faTriangleExclamation" /> {{ warnings }} warnings</span>
-        <span class="text-xs text-fg-subtle">{{ rows.length }} shown</span>
-      </template>
-      <template #cell-time="{ value }"><span class="tabular-nums" :title="dateTime(value as number)">{{ age(value as number) }} ago</span></template>
-      <template #cell-type="{ value }"><span :class="value === 'Warning' ? 'text-warn' : 'text-fg-muted'">{{ value }}</span></template>
-      <template #cell-object="{ row }">
-        <span :class="target(row) ? 'cursor-pointer hover:text-accent' : ''" @click="open(row)">
-          <span class="text-fg-muted">{{ row.involvedObject?.kind }}</span>
-          {{ row.involvedObject?.namespace ? `${row.involvedObject.namespace}/` : '' }}{{ row.involvedObject?.name }}
+        <span role="status" class="flex items-center gap-2">
+          <span class="chip" :class="warnings ? 'bg-warn/15 text-warn' : ''"><Fa :icon="faTriangleExclamation" /> {{ plural(warnings, 'warning') }}</span>
+          <span class="text-xs text-fg-subtle">{{ rows.length }} shown</span>
         </span>
       </template>
-      <template #cell-message="{ value }"><span class="block max-w-[640px] truncate" :title="value as string">{{ value }}</span></template>
+      <template #cell-time="{ value }"><span class="tabular-nums" :title="dateTime(value as number)">{{ value ? `${age(value as number, now)} ago` : '—' }}</span></template>
+      <template #cell-type="{ value }"><span :class="value === 'Warning' ? 'text-warn' : 'text-fg-muted'">{{ value }}</span></template>
+      <template #cell-object="{ row }">
+        <component :is="target(row) ? RouterLink : 'span'" v-bind="target(row) ? { to: routeTo(target(row)!), class: 'inline-block py-1 underline decoration-line-strong underline-offset-2 hover:text-accent' } : {}">
+          <span class="text-fg-muted">{{ row.involvedObject?.kind }}</span>
+          {{ row.involvedObject?.namespace ? `${row.involvedObject.namespace}/` : '' }}{{ row.involvedObject?.name }}
+        </component>
+      </template>
+      <template #cell-message="{ value }"><span class="block max-w-[640px] min-w-64 py-1 break-words whitespace-normal">{{ value }}</span></template>
       <template #cell-source="{ value }"><span class="text-fg-muted">{{ value }}</span></template>
     </DataTable>
   </div>
