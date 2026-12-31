@@ -61,9 +61,10 @@ const PRESETS: Array<{ label: string; protocol: Port['protocol']; port: string }
 
 const list = (text: string) => text.split(',').map((s) => s.trim()).filter(Boolean)
 
+/** `null` unless there is at least one: no labels at all would mean every pod. */
 function parseLabels(text: string): Record<string, string> | null {
   const pairs = list(text).map((part) => part.split('=').map((s) => s.trim()))
-  return pairs.every((pair) => pair.length >= 2 && pair[0]) ? Object.fromEntries(pairs) : null
+  return pairs.length && pairs.every((pair) => pair.length === 2 && pair[0]) ? Object.fromEntries(pairs) : null
 }
 
 function peerSpec(peer: Peer): object | null {
@@ -116,7 +117,7 @@ const yaml = computed(() => dump(policy.value, { noRefs: true, lineWidth: 120 })
 function peerProblem(peer: Peer): string | null {
   if (peer.kind === 'cidr' && !/^[0-9a-fA-F:.]+\/\d{1,3}$/.test(peer.cidr.trim())) return `“${peer.cidr}” is not a CIDR`
   if (peer.kind === 'namespace' && !peer.namespace.trim()) return 'choose a namespace'
-  if (peer.kind === 'pods' && !parseLabels(peer.podLabels)) return 'pod labels must be key=value, comma-separated'
+  if (peer.kind === 'pods' && !parseLabels(peer.podLabels)) return 'give the pod labels as key=value, separated by commas'
   if (peer.kind === 'vm' && !peer.vm) return 'choose a VM'
   return null
 }

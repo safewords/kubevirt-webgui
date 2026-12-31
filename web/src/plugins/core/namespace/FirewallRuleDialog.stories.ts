@@ -112,6 +112,19 @@ export const ForAnUnlistedVm: Story = {
   },
 }
 
+/** No labels would mean every pod in the namespace, which is not what an empty field says. */
+export const PodLabelsLeftEmpty: Story = {
+  async play() {
+    const form = await open()
+    await userEvent.selectOptions(form.getByLabelText('Source 1: kind'), 'Pods with labels')
+    for (const text of ['', ' , ', 'app', '=web', 'app=web=blue']) {
+      await set(form, 'Source 1: pod labels', text)
+      await expect(form.getByText('give the pod labels as key=value, separated by commas')).toBeVisible()
+      await expect(add(form)).toBeDisabled()
+    }
+  },
+}
+
 export const Refused: Story = {
   parameters: { app: { gateway: { 'resource.create': fail(422, 'Invalid', 'NetworkPolicy.networking.k8s.io is invalid: no') } } },
   async play() {
