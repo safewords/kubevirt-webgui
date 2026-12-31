@@ -92,6 +92,20 @@ export const NodePortLeftBehind: Story = {
   },
 }
 
+/** The range is a setting of the cluster, so the server decides. */
+export const NodePortOutsideTheUsual: Story = {
+  async play() {
+    const form = await open()
+    await userEvent.selectOptions(form.getByLabelText('Type'), 'NodePort')
+    await set(port(form, 1).getByLabelText('Node port'), '70000')
+    await expect(form.getByText('node ports must be whole numbers from 1 to 65535')).toBeVisible()
+    await set(port(form, 1).getByLabelText('Node port'), '2222')
+    await expect(form.getByText(/usually hand out node ports from 30000 to 32767/)).toBeVisible()
+    await userEvent.click(create(form))
+    await expect((await made()).spec!.ports[0].nodePort).toBe(2222)
+  },
+}
+
 export const Refused: Story = {
   parameters: { app: { gateway: { 'resource.create': fail(409, 'AlreadyExists', 'services "web-1-ssh" already exists') } } },
   async play() {

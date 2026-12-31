@@ -79,13 +79,15 @@ const problems = computed(() => {
   const names = new Set<string>()
   for (const p of ports) {
     if (!isPort(p.port) || !isPort(p.targetPort)) list.push('ports must be whole numbers from 1 to 65535')
-    if (type.value !== 'ClusterIP' && p.nodePort && !(p.nodePort >= 30000 && p.nodePort <= 32767)) list.push('node ports are usually 30000–32767')
+    if (type.value !== 'ClusterIP' && p.nodePort && !isPort(p.nodePort)) list.push('node ports must be whole numbers from 1 to 65535')
     if (p.name && !isDnsLabel(p.name)) list.push(`the port name “${p.name}” takes lowercase letters, digits and dashes`)
     if (names.has(p.name)) list.push('port names must be unique')
     names.add(p.name)
   }
   return [...new Set(list)]
 })
+/** The range is the cluster's to set, so an unusual port is only pointed out. */
+const unusual = computed(() => type.value !== 'ClusterIP' && ports.some((p) => p.nodePort && isPort(p.nodePort) && (p.nodePort < 30000 || p.nodePort > 32767)))
 
 async function save() {
   error.value = null
@@ -140,6 +142,7 @@ async function save() {
           Traffic reaches the guest through its launcher pod. With masquerade networking (the default) that just works; with bridge binding the guest's own address is used and the Service may not route to it.
         </Notice>
         <Notice v-if="problems.length" kind="warning">{{ problems.join('; ') }}</Notice>
+        <Notice v-else-if="unusual" kind="info">Clusters usually hand out node ports from 30000 to 32767. Another one works only if this cluster is set up for it.</Notice>
       </div>
       <div class="flex min-h-0 min-w-0 flex-col">
         <h3 class="label">Service</h3>
