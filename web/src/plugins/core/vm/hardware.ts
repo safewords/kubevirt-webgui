@@ -181,6 +181,9 @@ export function hardwareRows(spec: any, vmi: KObject | null, lookups: Lookups, f
   return rows
 }
 
+/** The choices of a select, and what is set already when it is not one of them. */
+const withCurrent = (options: Array<{ value: string; label: string }>, current: string) => (options.some((o) => o.value === current) ? options : [...options, { value: current, label: current }])
+
 const done = (what: string) => toast('success', what, 'Saved. Changes to a running VM apply when it restarts.')
 
 /** The machine as it is defined now. */
@@ -350,6 +353,11 @@ export async function editDisk(ctx: ObjectContext, name: string) {
   let disk = find()
   if (!disk) return
   const type = diskType(disk)
+  const takenBy = (order: number) => {
+    const spec = ctx.object?.spec?.template?.spec
+    const other = [...disksOf(spec).filter((d) => d.name !== name), ...interfacesOf(spec)].find((d) => d.bootOrder === order)
+    return other ? `${other.name} has that place already` : null
+  }
   const result = await openDialog(FormDialog, {
     title: `Edit ${type === 'cdrom' ? 'CD/DVD Drive' : 'Hard Disk'} ${name}`,
     icon: type === 'cdrom' ? faCompactDisc : faHardDrive,
@@ -371,10 +379,10 @@ export async function editDisk(ctx: ObjectContext, name: string) {
         key: 'bus',
         label: 'Bus',
         type: 'select',
-        options: (type === 'cdrom' ? ['sata', 'scsi'] : ['virtio', 'sata', 'scsi', 'usb']).map((b) => ({ value: b, label: b })),
+        options: withCurrent((type === 'cdrom' ? ['sata', 'scsi'] : ['virtio', 'sata', 'scsi', 'usb']).map((b) => ({ value: b, label: b })), diskBus(disk)),
         hint: 'virtio is fastest; Windows needs the virtio drivers for it.',
       },
-      { key: 'bootOrder', label: 'Boot order', type: 'number', min: 1, placeholder: 'not bootable', hint: 'Lower boots first. Leave empty to exclude.' },
+      { key: 'bootOrder', label: 'Boot order', type: 'number', min: 1, placeholder: 'not bootable', hint: 'Lower boots first. Leave empty to exclude.', validate: (v: number | '') => (v === '' ? null : (validWhole(v, 1) ?? takenBy(v))) },
       {
         key: 'cache',
         label: 'Cache',

@@ -102,3 +102,15 @@ describe('removing a disk', () => {
     expect(dialogState.stack[0].props.message).toBe('Detach root (DataVolume app-root) from app.')
   })
 })
+
+it('refuses a place in the boot order that is not one, or is taken', async () => {
+  await machine({ domain: { devices: { disks: [{ name: 'root', bootOrder: 1, disk: {} }, { name: 'data', disk: {} }], interfaces: [{ name: 'default', bootOrder: 2 }] } } })
+  const dialog = await opened(() => hardware.editDisk(ctx, 'data'))
+  expect(['', 3, 0, 1.5, 1, 2].map((v) => problem(dialog, 'bootOrder', v))).toEqual([null, null, 'Use a whole number, 1 or more', 'Use a whole number, 1 or more', 'root has that place already', 'default has that place already'])
+})
+
+it('offers the bus a disk has, also when it is an unusual one', async () => {
+  await machine({ domain: { devices: { disks: [{ name: 'iso', cdrom: { bus: 'usb' } }] } } })
+  const buses = (await opened(() => hardware.editDisk(ctx, 'iso'))).fields[0].options
+  expect(buses.map((o: any) => o.value)).toEqual(['sata', 'scsi', 'usb'])
+})
