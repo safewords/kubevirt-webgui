@@ -5,6 +5,7 @@
  */
 import { computed, ref, watch } from 'vue'
 import { faLink } from '@fortawesome/free-solid-svg-icons'
+import Field from '@/components/ui/Field.vue'
 import Modal from '@/components/ui/Modal.vue'
 import Notice from '@/components/ui/Notice.vue'
 import type { KObject } from '@/api/types'
@@ -30,19 +31,23 @@ const cdrom = ref(false)
 const busy = ref(false)
 const error = ref<string | null>(null)
 
+// A running guest takes new disks on the SCSI bus only.
 watch(running, (r) => {
-  if (r) {
-    bus.value = 'scsi'
-    cdrom.value = false
-  }
-})
+  bus.value = r ? 'scsi' : 'virtio'
+  if (r) cdrom.value = false
+}, { immediate: true })
 
 const usedBy = computed(() => vmsUsing(namespace, props.pvc.metadata.name))
-const nameTaken = computed(() => (vm.value?.spec?.template?.spec?.volumes ?? []).some((v: any) => v.name === volume.value))
+const others = computed(() => usedBy.value.filter((v) => v.metadata.name !== vmName.value))
+const vmError = computed(() => (usedBy.value.some((v) => v.metadata.name === vmName.value) ? `${vmName.value} already has this disk.` : null))
+const volumeError = computed(() => {
+  if (!isDnsLabel(volume.value)) return 'Lowercase letters, digits and dashes; up to 63 characters.'
+  return (vm.value?.spec?.template?.spec?.volumes ?? []).some((v: any) => v.name === volume.value) ? `The VM already has a device called ${volume.value}.` : null
+})
 const accessModes = computed<string[]>(() => props.pvc.spec?.accessModes ?? [])
 
 async function save() {
-  if (!vm.value) return
+  if (!vm.value || busy.value) return
   error.value = null
   busy.value = true
   try {
@@ -82,40 +87,36 @@ async function save() {
 </script>
 
 <template>
-  <Modal :title="`Attach ${pvc.metadata.name} to a VM`" :icon="faLink" width="520px" @close="emit('close')">
+  <Modal :title="`Attach ${pvc.metadata.name} to a VM`" :icon="faLink" width="520px" :closable="!busy" @close="emit('close')">
     <div class="space-y-3">
       <Notice v-if="error" kind="error">{{ error }}</Notice>
-      <div>
-        <label class="label">Virtual machine in {{ namespace }}</label>
-        <select v-model="vmName" class="input">
-          <option value="" disabled>choose a VM</option>
+      <Field v-slot="field" :label="`Virtual machine in ${namespace}`" :error="vmError" :hint="vms.length ? null : 'There are no VMs in this namespace.'">
+        <select v-bind="field" v-model="vmName" class="input">
+          <option value="" disabled>Choose a VM</option>
           <option v-for="v in vms" :key="v.metadata.uid" :value="v.metadata.name">{{ v.metadata.name }}{{ inv.vmiFor(v)?.status?.phase === 'Running' ? ' (running)' : '' }}</option>
         </select>
-      </div>
+      </Field>
       <div class="grid gap-3 sm:grid-cols-2">
-        <div>
-          <label class="label">Device name</label>
-          <input v-model="volume" class="input mono" />
-        </div>
-        <div>
-          <label class="label">Bus</label>
-          <select v-model="bus" class="input" :disabled="running">
+        <Field v-slot="field" label="Device name" :error="volumeError">
+          <input v-bind="field" v-model.trim="volume" class="input mono" spellcheck="false" />
+        </Field>
+        <Field v-slot="field" label="Bus">
+          <select v-bind="field" v-model="bus" class="input" :disabled="running">
             <option value="virtio">VirtIO</option>
             <option value="scsi">SCSI</option>
             <option value="sata">SATA</option>
           </select>
-        </div>
+        </Field>
       </div>
-      <label v-if="!running" class="flex items-center gap-2"><input v-model="cdrom" type="checkbox" class="accent-[var(--accent)]" /> Attach as CD/DVD drive (for ISO images)</label>
+      <label v-if="!running" class="flex min-h-6 items-center gap-2"><input v-model="cdrom" type="checkbox" class="accent-[var(--accent)]" /> Attach as CD/DVD drive (for ISO images)</label>
       <Notice v-if="running" kind="info">The VM is running: the disk is hot-plugged on the SCSI bus and kept in the VM's definition.</Notice>
-      <Notice v-if="nameTaken" kind="warning">The VM already has a device called {{ volume }}.</Notice>
-      <Notice v-if="usedBy.length && !accessModes.includes('ReadWriteMany')" kind="warning">
-        Already used by {{ usedBy.map((v) => v.metadata.name).join(', ') }}, and the claim is not ReadWriteMany: two VMs cannot run with it at the same time.
+      <Notice v-if="others.length && !accessModes.includes('ReadWriteMany')" kind="warning">
+        Already used by {{ others.map((v) => v.metadata.name).join(', ') }}, and the claim is not ReadWriteMany: two VMs cannot run with it at the same time.
       </Notice>
     </div>
     <template #footer>
-      <button class="btn" @click="emit('close')">Cancel</button>
-      <button class="btn btn-primary" :disabled="busy || !vm || !isDnsLabel(volume) || nameTaken" @click="save">{{ running ? 'Hotplug' : 'Attach' }}</button>
+      <button type="button" class="btn" :disabled="busy" @click="emit('close')">Cancel</button>
+      <button type="button" class="btn btn-primary" :disabled="busy || !vm || !!vmError || !!volumeError" @click="save">{{ running ? 'Hotplug' : 'Attach' }}</button>
     </template>
   </Modal>
 </template>
