@@ -1,6 +1,7 @@
 <script setup lang="ts" generic="T extends Record<string, any>">
-import { computed, ref } from 'vue'
+import { computed, getCurrentInstance, ref } from 'vue'
 import { faSort, faSortDown, faSortUp, faMagnifyingGlass } from '@fortawesome/free-solid-svg-icons'
+import ScrollArea from './ScrollArea.vue'
 
 export interface Column<R = any> {
   key: string
@@ -22,6 +23,8 @@ const props = withDefaults(
     filterable?: boolean
     filterPlaceholder?: string
     emptyText?: string
+    /** Names the table for someone who cannot see where it is. */
+    label?: string
     loading?: boolean
     defaultSort?: { key: string; dir: 'asc' | 'desc' }
     /** Constrain height and scroll inside. */
@@ -30,6 +33,19 @@ const props = withDefaults(
   { filterable: false, emptyText: 'No items', loading: false },
 )
 const emit = defineEmits<{ select: [row: T]; activate: [row: T] }>()
+
+// Rows do something only where the screen listens. The first cell is then a
+// real button, so a keyboard reaches what a click on the row does.
+const listeners = getCurrentInstance()!.vnode.props ?? {}
+const selectable = 'onSelect' in listeners
+const interactive = selectable || 'onActivate' in listeners
+
+function press(event: MouseEvent, row: T) {
+  // A selectable row is selected by the click itself, on its way up.
+  if (selectable) return
+  event.stopPropagation()
+  emit('activate', row)
+}
 
 const filter = ref('')
 const sort = ref(props.defaultSort ?? null)
@@ -59,8 +75,9 @@ const shown = computed(() => {
   return rows
 })
 
+const ariaSort = (column: Column<T>) => (sort.value?.key !== column.key ? undefined : sort.value.dir === 'asc' ? 'ascending' : 'descending')
+
 function toggleSort(column: Column<T>) {
-  if (column.sortable === false) return
   if (sort.value?.key !== column.key) sort.value = { key: column.key, dir: 'asc' }
   else if (sort.value.dir === 'asc') sort.value = { key: column.key, dir: 'desc' }
   else sort.value = null
@@ -71,12 +88,12 @@ function toggleSort(column: Column<T>) {
   <div class="flex min-h-0 flex-col">
     <div v-if="filterable || $slots.toolbar" class="flex flex-wrap items-center gap-2 pb-2">
       <slot name="toolbar" />
-      <div v-if="filterable" class="relative ml-auto w-56">
+      <div v-if="filterable" class="relative ml-auto w-56 max-w-full">
         <Fa :icon="faMagnifyingGlass" class="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-xs text-fg-subtle" />
-        <input v-model="filter" class="input pl-7" :placeholder="filterPlaceholder ?? 'Filter'" />
+        <input v-model="filter" type="search" class="input pl-7" :placeholder="filterPlaceholder ?? 'Filter'" :aria-label="filterPlaceholder ?? 'Filter'" />
       </div>
     </div>
-    <div class="min-h-0 overflow-auto rounded-md border border-line bg-surface-1" :style="maxHeight ? { maxHeight } : {}">
+    <ScrollArea class="min-h-0" :label="label ?? 'Table'" :style="maxHeight ? { maxHeight } : {}">
       <table class="table-dense">
         <thead>
           <tr>
@@ -84,16 +101,18 @@ function toggleSort(column: Column<T>) {
               v-for="column in columns"
               :key="column.key"
               :style="column.width ? { width: column.width } : {}"
-              :class="[column.align === 'right' ? 'text-right' : column.align === 'center' ? 'text-center' : '', column.sortable !== false ? 'cursor-pointer select-none hover:text-fg' : '']"
-              @click="toggleSort(column)"
+              :class="column.align === 'right' ? 'text-right' : column.align === 'center' ? 'text-center' : ''"
+              :aria-sort="ariaSort(column)"
             >
-              {{ column.label }}
-              <Fa
-                v-if="column.sortable !== false"
-                :icon="sort?.key === column.key ? (sort.dir === 'asc' ? faSortUp : faSortDown) : faSort"
-                class="ml-1 text-[10px]"
-                :class="sort?.key === column.key ? 'text-accent' : 'opacity-30'"
-              />
+              <template v-if="column.sortable === false">{{ column.label }}</template>
+              <button v-else type="button" class="h-full cursor-pointer hover:text-fg" @click="toggleSort(column)">
+                {{ column.label }}
+                <Fa
+                  :icon="sort?.key === column.key ? (sort.dir === 'asc' ? faSortUp : faSortDown) : faSort"
+                  class="ml-1 text-[10px]"
+                  :class="sort?.key === column.key ? 'text-accent' : 'opacity-30'"
+                />
+              </button>
             </th>
           </tr>
         </thead>
@@ -101,16 +120,22 @@ function toggleSort(column: Column<T>) {
           <tr
             v-for="row in shown"
             :key="rowKey(row)"
-            :class="{ selected: selected === rowKey(row), 'cursor-pointer': true }"
+            :class="{ selected: selected === rowKey(row), 'cursor-pointer': interactive }"
             @click="emit('select', row)"
             @dblclick="emit('activate', row)"
           >
             <td
-              v-for="column in columns"
+              v-for="(column, index) in columns"
               :key="column.key"
               :class="[column.class, column.align === 'right' ? 'text-right tabular-nums' : column.align === 'center' ? 'text-center' : '']"
             >
-              <slot :name="`cell-${column.key}`" :row="row" :value="cellValue(row, column)">{{ cellValue(row, column) ?? '—' }}</slot>
+              <component
+                :is="interactive && index === 0 ? 'button' : 'span'"
+                v-bind="interactive && index === 0 ? { type: 'button', 'aria-pressed': selectable ? selected === rowKey(row) : undefined, onClick: (e: MouseEvent) => press(e, row) } : {}"
+                :class="interactive && index === 0 ? 'row-button' : 'contents'"
+              >
+                <slot :name="`cell-${column.key}`" :row="row" :value="cellValue(row, column)">{{ cellValue(row, column) ?? '—' }}</slot>
+              </component>
             </td>
           </tr>
           <tr v-if="!shown.length">
@@ -120,6 +145,6 @@ function toggleSort(column: Column<T>) {
           </tr>
         </tbody>
       </table>
-    </div>
+    </ScrollArea>
   </div>
 </template>

@@ -213,5 +213,7 @@ export function useMultiWatch(base: MaybeRefOrGetter<Omit<WatchParams, 'namespac
     items: computed(() => results.value.flatMap((r) => r.items.value)),
     synced: computed(() => results.value.every((r) => r.synced.value)),
     error: computed(() => results.value.find((r) => r.error.value)?.error.value ?? null),
+    /** Try the watches that failed again. */
+    retry: () => results.value.filter((r) => r.error.value).forEach((r) => r.retry()),
   }
 }

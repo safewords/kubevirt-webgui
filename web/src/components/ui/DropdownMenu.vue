@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onUnmounted, ref } from 'vue'
+import { onUnmounted, ref, useId } from 'vue'
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import { faChevronDown } from '@fortawesome/free-solid-svg-icons'
 
@@ -28,38 +28,56 @@ const props = withDefaults(
   { align: 'left', buttonClass: '' },
 )
 
+const id = useId()
 const open = ref(false)
 const root = ref<HTMLElement | null>(null)
+const toggler = ref<HTMLButtonElement | null>(null)
 
 function onDocument(event: MouseEvent) {
-  if (root.value && !root.value.contains(event.target as Node)) open.value = false
+  if (!root.value!.contains(event.target as Node)) close()
 }
-function toggle() {
-  open.value = !open.value
-  if (open.value) nextTick(() => document.addEventListener('mousedown', onDocument))
-  else document.removeEventListener('mousedown', onDocument)
-}
-function choose(item: MenuItem) {
-  if (item.disabled) return
+function close() {
   open.value = false
   document.removeEventListener('mousedown', onDocument)
+}
+function toggle() {
+  if (open.value) return close()
+  open.value = true
+  document.addEventListener('mousedown', onDocument)
+}
+/** Focus went somewhere else by keyboard: an open menu would only cover it. */
+function onFocusOut(event: FocusEvent) {
+  if (open.value && event.relatedTarget && !root.value!.contains(event.relatedTarget as Node)) close()
+}
+function onEscape(event: KeyboardEvent) {
+  if (!open.value) return
+  // The menu closes, not the dialog it is in.
+  event.preventDefault()
+  event.stopPropagation()
+  close()
+  toggler.value!.focus()
+}
+function choose(item: MenuItem) {
+  close()
+  // The entry is about to vanish. A dialog it opens gives focus back to this.
+  toggler.value?.focus()
   item.run()
 }
-onUnmounted(() => document.removeEventListener('mousedown', onDocument))
+onUnmounted(close)
 </script>
 
 <template>
-  <div ref="root" class="relative inline-flex">
+  <div ref="root" class="relative inline-flex" @keydown.esc="onEscape" @focusout="onFocusOut">
     <template v-if="split && props.items.length">
-      <button class="btn rounded-r-none" :class="buttonClass" :disabled="disabled || props.items[0].disabled" @click="choose(props.items[0])">
+      <button type="button" class="btn rounded-r-none" :class="buttonClass" :disabled="disabled || props.items[0].disabled" @click="choose(props.items[0])">
         <Fa v-if="icon" :icon="icon" />
         <span>{{ title ?? props.items[0].title }}</span>
       </button>
-      <button class="btn rounded-l-none border-l-0 px-1.5" :class="buttonClass" :disabled="disabled" :aria-label="`More ${title ?? props.items[0].title} actions`" aria-haspopup="menu" data-split-toggle @click="toggle">
+      <button ref="toggler" type="button" class="btn rounded-l-none border-l-0 px-1.5" :class="buttonClass" :disabled="disabled" :aria-label="`More ${title ?? props.items[0].title} actions`" :aria-expanded="open" :aria-controls="open ? id : undefined" data-split-toggle @click="toggle">
         <Fa :icon="faChevronDown" class="text-[10px]" />
       </button>
     </template>
-    <button v-else class="btn" :class="buttonClass" :disabled="disabled" @click="toggle">
+    <button v-else ref="toggler" type="button" class="btn min-w-0" :class="buttonClass" :disabled="disabled" :aria-expanded="open" :aria-controls="open ? id : undefined" @click="toggle">
       <Fa v-if="icon" :icon="icon" />
       <span v-if="title">{{ title }}</span>
       <slot name="button" />
@@ -67,13 +85,15 @@ onUnmounted(() => document.removeEventListener('mousedown', onDocument))
     </button>
     <div
       v-if="open"
-      class="card absolute top-full z-40 mt-1 min-w-[190px] py-1 shadow-xl shadow-black/30"
+      :id="id"
+      class="card absolute top-full z-40 mt-1 max-h-[70dvh] w-max max-w-[calc(100vw-2rem)] min-w-[190px] overflow-y-auto py-1 shadow-xl shadow-black/30"
       :class="align === 'right' ? 'right-0' : 'left-0'"
     >
       <template v-for="item in props.items" :key="item.id">
         <div v-if="item.divider" class="my-1 border-t border-line" />
         <button
-          class="flex w-full items-center gap-2.5 px-3 py-1.5 text-left hover:bg-surface-3 disabled:opacity-40 disabled:hover:bg-transparent"
+          type="button"
+          class="flex w-full items-center gap-2.5 px-3 py-1.5 text-left enabled:hover:bg-surface-3 disabled:cursor-not-allowed disabled:opacity-40"
           :class="item.danger ? 'text-bad' : ''"
           :disabled="item.disabled"
           @click="choose(item)"
