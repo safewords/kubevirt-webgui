@@ -60,6 +60,15 @@ export const Loading: Story = {
   },
 }
 
+/** Before the server has said what this person may list, nothing is known to be empty. */
+export const PermissionsUnknown: Story = {
+  parameters: { app: { gateway: { 'access.review': never } } },
+  async play({ canvas }) {
+    await canvas.findByText('Backup drive (1209:0002)')
+    await expect(canvas.queryByText('No UsbDeviceClaims')).toBeNull()
+  },
+}
+
 export const Empty: Story = {
   parameters: { app: { objects: usbReady } },
   async play({ canvas }) {

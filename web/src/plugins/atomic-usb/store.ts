@@ -16,13 +16,10 @@ export const useUsb = defineStore('atomic-usb', () => {
   created = true
   const inv = useInventory()
   const devicesWatch = useWatch(() => ({ apiVersion: API, resource: 'usbdevices' }))
+  const listsClaims = computed(() => can({ verb: 'list', group: 'atomicusb.safewords.io', resource: 'usbdeviceclaims' }))
   const claimsWatch = useMultiWatch(
     () => ({ apiVersion: API, resource: 'usbdeviceclaims' }),
-    () => {
-      const allowed = can({ verb: 'list', group: 'atomicusb.safewords.io', resource: 'usbdeviceclaims' })
-      if (allowed === undefined) return []
-      return allowed ? null : inv.reachableNamespaces
-    },
+    () => (listsClaims.value === undefined ? [] : listsClaims.value ? null : inv.reachableNamespaces),
   )
 
   const byName = (a: KObject, b: KObject) => a.metadata.name.localeCompare(b.metadata.name)
@@ -35,7 +32,8 @@ export const useUsb = defineStore('atomic-usb', () => {
     devicesSynced: devicesWatch.synced,
     devicesError: devicesWatch.error,
     retryDevices: devicesWatch.retry,
-    claimsSynced: claimsWatch.synced,
+    // Watching nothing yet is not the same as having seen that there is nothing.
+    claimsSynced: computed(() => listsClaims.value !== undefined && claimsWatch.synced.value),
     claimsError: claimsWatch.error,
     retryClaims: claimsWatch.retry,
   }
