@@ -49,7 +49,7 @@ async function save() {
   <Modal :title="title" :icon="faFileCode" width="720px" :closable="!busy" @close="emit('close')">
     <p class="mb-2 text-fg-muted">{{ description }}</p>
     <div v-named="title" class="h-[46vh]">
-      <YamlEditor v-model="text" />
+      <YamlEditor v-model="text" :label="title" />
     </div>
     <Notice v-if="moved" kind="warning" class="mt-3" title="Somebody else changed this while it was open" role="alert">
       Press Save again to replace it with what is written here. It is now:
