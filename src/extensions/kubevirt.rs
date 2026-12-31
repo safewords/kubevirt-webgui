@@ -1,6 +1,7 @@
 //! Virtual machines: power, consoles, the guest agent, migration, snapshots,
 //! clones and creation — each long operation run as a task with a log.
 
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use base64::Engine;
@@ -17,6 +18,9 @@ use crate::tasks::{TaskHandle, TaskTarget};
 use super::clone_access;
 use super::datavolumes::{self, Settled};
 use super::image_probe;
+
+/// The label on what is made along with a VM: the VM's name.
+const MADE_FOR: &str = "kubevirt.io/vm";
 
 pub struct KubeVirt;
 
@@ -815,17 +819,21 @@ async fn object_graph(ctx: Ctx, p: Value) -> RpcResult {
 
 // --- delete / create ------------------------------------------------------------
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DeleteParams {
+    namespace: String,
+    name: String,
+    /// Also delete the PVCs and `DataVolumes` the VM's disks use.
+    #[serde(default)]
+    delete_disks: bool,
+    /// Also those another VM uses, which loses them. They are kept otherwise.
+    #[serde(default)]
+    shared_too: bool,
+}
+
 async fn delete(ctx: Ctx, p: Value) -> RpcResult {
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct P {
-        namespace: String,
-        name: String,
-        /// Also delete the PVCs and `DataVolumes` the VM's disks use.
-        #[serde(default)]
-        delete_disks: bool,
-    }
-    let p: P = params(p)?;
+    let p: DeleteParams = params(p)?;
     segment("namespace", &p.namespace)?;
     segment("name", &p.name)?;
     let kube = ctx.kube()?;
@@ -834,61 +842,155 @@ async fn delete(ctx: Ctx, p: Value) -> RpcResult {
         "vm.delete",
         target(&p.namespace, &p.name),
         format!("Destroy {}/{}", p.namespace, p.name),
-        move |task| async move {
-            let ns = p.namespace.as_str();
-            let object = find(&kube, vm(ns, &p.name)).await?.ok_or_else(|| RpcError::not_found("no such VM"))?;
+        move |task| async move { remove(&task, &kube, &p).await },
+    )
+}
 
-            let mut claims: Vec<(&'static str, String)> = Vec::new();
-            if p.delete_disks {
-                for volume in
-                    object.pointer("/spec/template/spec/volumes").and_then(Value::as_array).into_iter().flatten()
-                {
-                    if let Some(dv) = volume.pointer("/dataVolume/name").and_then(Value::as_str) {
-                        claims.push(("datavolume", dv.to_string()));
-                    } else if let Some(pvc) = volume.pointer("/persistentVolumeClaim/claimName").and_then(Value::as_str)
-                    {
-                        claims.push(("pvc", pvc.to_string()));
-                    }
-                }
+async fn remove(task: &TaskHandle, kube: &Kube, p: &DeleteParams) -> Result<Option<String>, RpcError> {
+    let ns = p.namespace.as_str();
+    let object = find(kube, vm(ns, &p.name)).await?.ok_or_else(|| RpcError::not_found("no such VM"))?;
+
+    let mut claims: Vec<(&'static str, String)> = Vec::new();
+    if p.delete_disks {
+        for volume in object.pointer("/spec/template/spec/volumes").and_then(Value::as_array).into_iter().flatten() {
+            if let Some(dv) = volume.pointer("/dataVolume/name").and_then(Value::as_str) {
+                claims.push(("datavolume", dv.to_string()));
+            } else if let Some(pvc) = volume.pointer("/persistentVolumeClaim/claimName").and_then(Value::as_str) {
+                claims.push(("pvc", pvc.to_string()));
             }
+        }
+    }
 
-            let options = json!({ "apiVersion": "v1", "kind": "DeleteOptions", "propagationPolicy": "Foreground" });
-            kube.delete(&vm(ns, &p.name).path()?, Some(&options)).await?;
-            task.log(format!("deleting VM {ns}/{}", p.name));
+    let options = json!({ "apiVersion": "v1", "kind": "DeleteOptions", "propagationPolicy": "Foreground" });
+    kube.delete(&vm(ns, &p.name).path()?, Some(&options)).await?;
+    task.log(format!("deleting VM {ns}/{}", p.name));
 
-            wait_until(
-                &task,
-                Duration::from_secs(600),
-                || find(&kube, vm(ns, &p.name)),
-                |v| v.is_none().then_some(Ok(None)),
-                |v| {
-                    if v.is_some() { "waiting for the VM to be removed".into() } else { "VM removed".into() }
-                },
-            )
-            .await?;
-
-            for (kind, claim) in claims {
-                let target = match kind {
-                    "datavolume" => ResourceRef::new("cdi.kubevirt.io/v1beta1", "datavolumes").ns(ns).named(&claim),
-                    _ => ResourceRef::new("v1", "persistentvolumeclaims").ns(ns).named(&claim),
-                };
-                match kube.delete(&target.path()?, None).await {
-                    Ok(_) => task.log(format!("deleted {kind} {claim}")),
-                    Err(e) if e.is_not_found() => task.log(format!("{kind} {claim} already gone")),
-                    Err(e) => task.log(format!("could not delete {kind} {claim}: {}", e.message)),
-                }
-                // A DataVolume's PVC shares its name and is owned by it; remove a
-                // leftover claim too so no disk is orphaned.
-                if kind == "datavolume" {
-                    let pvc = ResourceRef::new("v1", "persistentvolumeclaims").ns(ns).named(&claim);
-                    if let Ok(()) = kube.delete(&pvc.path()?, None).await.map(|_| ()) {
-                        task.log(format!("deleted pvc {claim}"));
-                    }
-                }
-            }
-            Ok(Some(format!("VM {ns}/{} destroyed", p.name)))
+    wait_until(
+        task,
+        Duration::from_secs(600),
+        || find(kube, vm(ns, &p.name)),
+        |v| v.is_none().then_some(Ok(None)),
+        |v| {
+            if v.is_some() { "waiting for the VM to be removed".into() } else { "VM removed".into() }
         },
     )
+    .await?;
+
+    // Read now, with the VM gone: what is left belongs to the others.
+    let others = match used_in(kube, ns).await {
+        Ok(others) => others,
+        Err(e) if claims.is_empty() || p.shared_too => {
+            task.log(format!("its cloud-init Secret was left: {}", e.message));
+            delete_claims(task, kube, ns, &claims).await?;
+            return Ok(Some(format!("VM {ns}/{} destroyed", p.name)));
+        }
+        Err(e) => {
+            return Err(RpcError::new(
+                e.status,
+                e.reason,
+                format!(
+                    "the VM is gone and its disks were kept: which other VMs use them could not be read: {}",
+                    e.message
+                ),
+            ));
+        }
+    };
+    claims.retain(|(kind, claim)| {
+        let keep = !p.shared_too && others.claims.contains(claim);
+        if keep {
+            task.log(format!("kept {kind} {claim}: another VM uses it"));
+        }
+        !keep
+    });
+    delete_claims(task, kube, ns, &claims).await?;
+    delete_secrets(task, kube, ns, &p.name, &others).await;
+    Ok(Some(format!("VM {ns}/{} destroyed", p.name)))
+}
+
+/// What the VMs of a namespace use.
+#[derive(Default)]
+struct Used {
+    /// Claims, and `DataVolumes`, whose claims share their names.
+    claims: HashSet<String>,
+    secrets: HashSet<String>,
+}
+
+async fn used_in(kube: &Kube, ns: &str) -> Result<Used, ApiError> {
+    let mut used = Used::default();
+    let path = ResourceRef::new("kubevirt.io/v1", "virtualmachines").ns(ns).path()?;
+    let list = kube.get(&path).await?;
+    let items = list
+        .get("items")
+        .and_then(Value::as_array)
+        .ok_or_else(|| ApiError::transport("the list of VMs has no items"))?;
+    for volume in
+        items.iter().filter_map(|vm| vm.pointer("/spec/template/spec/volumes").and_then(Value::as_array)).flatten()
+    {
+        for claim in ["/dataVolume/name", "/persistentVolumeClaim/claimName"] {
+            used.claims.extend(volume.pointer(claim).and_then(Value::as_str).map(String::from));
+        }
+        for secret in [
+            "/cloudInitNoCloud/secretRef/name",
+            "/cloudInitNoCloud/networkDataSecretRef/name",
+            "/cloudInitConfigDrive/secretRef/name",
+            "/cloudInitConfigDrive/networkDataSecretRef/name",
+            "/secret/secretName",
+            "/sysprep/secret/name",
+        ] {
+            used.secrets.extend(volume.pointer(secret).and_then(Value::as_str).map(String::from));
+        }
+    }
+    Ok(used)
+}
+
+/// Delete the Secrets made for a VM that is gone. They hold its first
+/// password, and block another VM of its name. A clone may still use one.
+async fn delete_secrets(task: &TaskHandle, kube: &Kube, ns: &str, name: &str, others: &Used) {
+    let list = async {
+        let path = ResourceRef::new("v1", "secrets").ns(ns).path()?;
+        kube.get(&with_query(&path, &[("labelSelector", Some(format!("{MADE_FOR}={name}")))])).await
+    };
+    let list = match list.await {
+        Ok(list) => list,
+        Err(e) => return task.log(format!("its cloud-init Secret, if it has one, was left: {}", e.message)),
+    };
+    for secret in list.get("items").and_then(Value::as_array).into_iter().flatten() {
+        let secret = str_at(secret, "/metadata/name");
+        if others.secrets.contains(secret) {
+            task.log(format!("kept Secret {secret}: another VM uses it"));
+            continue;
+        }
+        let deleted =
+            async { kube.delete(&ResourceRef::new("v1", "secrets").ns(ns).named(secret).path()?, None).await };
+        match deleted.await {
+            Ok(_) => task.log(format!("deleted Secret {secret}")),
+            Err(e) if e.is_not_found() => {}
+            Err(e) => task.log(format!("could not delete Secret {secret}: {}", e.message)),
+        }
+    }
+}
+
+async fn delete_claims(task: &TaskHandle, kube: &Kube, ns: &str, claims: &[(&str, String)]) -> Result<(), ApiError> {
+    for &(kind, ref claim) in claims {
+        let target = match kind {
+            "datavolume" => ResourceRef::new("cdi.kubevirt.io/v1beta1", "datavolumes").ns(ns).named(claim),
+            _ => ResourceRef::new("v1", "persistentvolumeclaims").ns(ns).named(claim),
+        };
+        match kube.delete(&target.path()?, None).await {
+            Ok(_) => task.log(format!("deleted {kind} {claim}")),
+            Err(e) if e.is_not_found() => task.log(format!("{kind} {claim} already gone")),
+            Err(e) => task.log(format!("could not delete {kind} {claim}: {}", e.message)),
+        }
+        // A DataVolume's PVC shares its name and is owned by it; remove a
+        // leftover claim too so no disk is orphaned.
+        if kind == "datavolume" {
+            let pvc = ResourceRef::new("v1", "persistentvolumeclaims").ns(ns).named(claim);
+            if let Ok(()) = kube.delete(&pvc.path()?, None).await.map(|_| ()) {
+                task.log(format!("deleted pvc {claim}"));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Create a VM, with any standalone `DataVolumes` its disks need first, and
@@ -933,7 +1035,7 @@ async fn create(ctx: Ctx, p: Value) -> RpcResult {
 
         for object in &p.extra_objects {
             let (path, kind) = collection_for(object, ns)?;
-            kube.post(&path, object).await?;
+            create_or_replace_left(&kube, ns, &name, &path, object).await?;
             task.log(format!("created {kind} {}", str_at(object, "/metadata/name")));
         }
 
@@ -962,6 +1064,34 @@ async fn create(ctx: Ctx, p: Value) -> RpcResult {
 
         Ok(Some(if p.start { "VM created and starting".into() } else { "VM created".into() }))
     })
+}
+
+/// Create an object a new VM needs, or take over the one an earlier VM of its
+/// name left behind. One that is not marked as such, or that a VM uses, is
+/// somebody's: the conflict stands.
+async fn create_or_replace_left(
+    kube: &Kube,
+    ns: &str,
+    vm: &str,
+    collection: &str,
+    object: &Value,
+) -> Result<(), ApiError> {
+    let conflict = match kube.post(collection, object).await {
+        Ok(_) => return Ok(()),
+        Err(e) if e.status == 409 => e,
+        Err(e) => return Err(e),
+    };
+    let name = segment("name", str_at(object, "/metadata/name"))?;
+    let path = format!("{collection}/{name}");
+    let there = kube.get(&path).await?;
+    let made_for = there.pointer("/metadata/labels").and_then(|labels| labels.get(MADE_FOR)).and_then(Value::as_str);
+    if str_at(object, "/kind") != "Secret" || made_for != Some(vm) || used_in(kube, ns).await?.secrets.contains(name) {
+        return Err(conflict);
+    }
+    let mut object = object.clone();
+    object["metadata"]["resourceVersion"] = there["metadata"]["resourceVersion"].clone();
+    kube.put(&path, Some(&object)).await?;
+    Ok(())
 }
 
 fn collection_for(object: &Value, namespace: &str) -> Result<(String, String), RpcError> {
@@ -1218,6 +1348,37 @@ async fn clone(ctx: Ctx, p: Value) -> RpcResult {
 
 // --- hotplug ------------------------------------------------------------------
 
+/// Change a VM's volumes and disks. A patch replaces both lists whole, so it
+/// names the version it was made from: when somebody changed the VM in
+/// between, `change` runs again on what is there now. Whether it was changed.
+async fn change_volumes(
+    kube: &Kube,
+    ns: &str,
+    name: &str,
+    change: impl Fn(&mut Vec<Value>, &mut Vec<Value>) -> bool,
+) -> Result<bool, ApiError> {
+    let mut tries = 5;
+    loop {
+        let Some(object) = find(kube, vm(ns, name)).await? else { return Ok(false) };
+        let list = |at: &str| object.pointer(at).and_then(Value::as_array).cloned().unwrap_or_default();
+        let mut volumes = list("/spec/template/spec/volumes");
+        let mut disks = list("/spec/template/spec/domain/devices/disks");
+        if !change(&mut volumes, &mut disks) {
+            return Ok(false);
+        }
+        let patch = json!({
+            "metadata": { "resourceVersion": object["metadata"]["resourceVersion"] },
+            "spec": { "template": { "spec": { "volumes": volumes, "domain": { "devices": { "disks": disks } } } } },
+        });
+        tries -= 1;
+        match kube.patch(&vm(ns, name).path()?, &patch, crate::cluster::PatchKind::Merge).await {
+            Ok(_) => return Ok(true),
+            Err(e) if e.status == 409 && tries > 0 => {}
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 async fn volume_add(ctx: Ctx, p: Value) -> RpcResult {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
@@ -1248,31 +1409,34 @@ async fn volume_add(ctx: Ctx, p: Value) -> RpcResult {
     }
     let body = json!({ "name": p.volume, "disk": disk, "volumeSource": source });
 
-    ctx.task("vm.hotplug", target(&p.namespace, &p.name), format!("Hotplug {} into {}/{}", p.claim, p.namespace, p.name), move |task| async move {
-        let path = ResourceRef::new("subresources.kubevirt.io/v1", "virtualmachineinstances").ns(&p.namespace).named(&p.name).subresource("addvolume");
-        kube.put(&path.path()?, Some(&body)).await?;
-        task.log(format!("attached {} as {}", p.claim, p.volume));
-        // Make it persistent in the VM spec, as `virtctl addvolume --persist` does.
-        let vm_obj = find(&kube, vm(&p.namespace, &p.name)).await?;
-        if let Some(vm_obj) = vm_obj {
-            let mut spec = vm_obj.pointer("/spec/template/spec").cloned().unwrap_or(json!({}));
-            let volumes = spec["volumes"].as_array().cloned().unwrap_or_default();
-            if !volumes.iter().any(|v| v["name"] == p.volume.as_str()) {
-                let mut volumes = volumes;
+    ctx.task(
+        "vm.hotplug",
+        target(&p.namespace, &p.name),
+        format!("Hotplug {} into {}/{}", p.claim, p.namespace, p.name),
+        move |task| async move {
+            let path = ResourceRef::new("subresources.kubevirt.io/v1", "virtualmachineinstances")
+                .ns(&p.namespace)
+                .named(&p.name)
+                .subresource("addvolume");
+            kube.put(&path.path()?, Some(&body)).await?;
+            task.log(format!("attached {} as {}", p.claim, p.volume));
+            // Make it persistent in the VM spec, as `virtctl addvolume --persist` does.
+            let persisted = change_volumes(&kube, &p.namespace, &p.name, |volumes, disks| {
+                if volumes.iter().any(|v| v["name"] == p.volume.as_str()) {
+                    return false;
+                }
                 let mut volume = body["volumeSource"].clone();
                 volume["name"] = json!(p.volume);
                 volumes.push(volume);
-                spec["volumes"] = json!(volumes);
-                let mut disks = spec.pointer("/domain/devices/disks").and_then(Value::as_array).cloned().unwrap_or_default();
                 disks.push(body["disk"].clone());
-                spec["domain"]["devices"]["disks"] = json!(disks);
-                let patch = json!({ "spec": { "template": { "spec": { "volumes": spec["volumes"], "domain": { "devices": { "disks": spec["domain"]["devices"]["disks"] } } } } } });
-                kube.patch(&vm(&p.namespace, &p.name).path()?, &patch, crate::cluster::PatchKind::Merge).await?;
+                true
+            });
+            if persisted.await? {
                 task.log("persisted the volume in the VM definition");
             }
-        }
-        Ok(None)
-    })
+            Ok(None)
+        },
+    )
 }
 
 async fn volume_remove(ctx: Ctx, p: Value) -> RpcResult {
@@ -1284,23 +1448,31 @@ async fn volume_remove(ctx: Ctx, p: Value) -> RpcResult {
     }
     let p: P = params(p)?;
     let kube = ctx.kube()?;
-    ctx.task("vm.unplug", target(&p.namespace, &p.name), format!("Unplug {} from {}/{}", p.volume, p.namespace, p.name), move |task| async move {
-        let path = ResourceRef::new("subresources.kubevirt.io/v1", "virtualmachineinstances").ns(&p.namespace).named(&p.name).subresource("removevolume");
-        match kube.put(&path.path()?, Some(&json!({ "name": p.volume }))).await {
-            Ok(_) => task.log(format!("detached {}", p.volume)),
-            Err(e) => task.log(format!("live detach skipped: {}", e.message)),
-        }
-        if let Some(vm_obj) = find(&kube, vm(&p.namespace, &p.name)).await? {
-            let mut volumes = vm_obj.pointer("/spec/template/spec/volumes").and_then(Value::as_array).cloned().unwrap_or_default();
-            let mut disks = vm_obj.pointer("/spec/template/spec/domain/devices/disks").and_then(Value::as_array).cloned().unwrap_or_default();
-            volumes.retain(|v| v["name"] != p.volume.as_str());
-            disks.retain(|d| d["name"] != p.volume.as_str());
-            let patch = json!({ "spec": { "template": { "spec": { "volumes": volumes, "domain": { "devices": { "disks": disks } } } } } });
-            kube.patch(&vm(&p.namespace, &p.name).path()?, &patch, crate::cluster::PatchKind::Merge).await?;
-            task.log("removed the volume from the VM definition");
-        }
-        Ok(None)
-    })
+    ctx.task(
+        "vm.unplug",
+        target(&p.namespace, &p.name),
+        format!("Unplug {} from {}/{}", p.volume, p.namespace, p.name),
+        move |task| async move {
+            let path = ResourceRef::new("subresources.kubevirt.io/v1", "virtualmachineinstances")
+                .ns(&p.namespace)
+                .named(&p.name)
+                .subresource("removevolume");
+            match kube.put(&path.path()?, Some(&json!({ "name": p.volume }))).await {
+                Ok(_) => task.log(format!("detached {}", p.volume)),
+                Err(e) => task.log(format!("live detach skipped: {}", e.message)),
+            }
+            let removed = change_volumes(&kube, &p.namespace, &p.name, |volumes, disks| {
+                let before = volumes.len() + disks.len();
+                volumes.retain(|v| v["name"] != p.volume.as_str());
+                disks.retain(|d| d["name"] != p.volume.as_str());
+                volumes.len() + disks.len() != before
+            });
+            if removed.await? {
+                task.log("removed the volume from the VM definition");
+            }
+            Ok(None)
+        },
+    )
 }
 
 // --- consoles -------------------------------------------------------------------
@@ -1422,5 +1594,173 @@ mod tests {
     fn a_pending_instance_without_a_reason_says_to_wait() {
         let message = already_started("ns", "vm", &json!({ "status": { "phase": "Scheduled" } }));
         assert!(message.contains("phase Scheduled") && message.contains("Remedy"), "{message}");
+    }
+
+    // --- against an API server that answers from a list ---
+
+    use std::sync::{Arc, Mutex};
+
+    type Calls = Arc<Mutex<Vec<(String, Value)>>>;
+
+    /// What was sent, reads left out.
+    fn writes(calls: &Calls) -> Vec<String> {
+        calls.lock().unwrap().iter().map(|(call, _)| call.clone()).filter(|c| !c.starts_with("GET")).collect()
+    }
+
+    fn cluster(answer: impl Fn(&str, &Value) -> (u16, Value) + Send + Sync + 'static) -> (Kube, Calls) {
+        let calls = Calls::default();
+        let seen = calls.clone();
+        let kube = Kube::answering(move |method, path, body| {
+            let short = path.rsplit_once("/namespaces/lab/").map_or(path, |(_, rest)| rest);
+            let call = format!("{method} {short}");
+            let answered = answer(&call, &body);
+            seen.lock().unwrap().push((call, body));
+            answered
+        });
+        (kube, calls)
+    }
+
+    fn refused(status: u16) -> (u16, Value) {
+        (status, json!({ "kind": "Status", "reason": "Refused", "message": "refused", "code": status }))
+    }
+
+    /// Runs `remove` as a task, and gives how it ended.
+    async fn removed(kube: Kube, p: DeleteParams) -> Result<Option<String>, RpcError> {
+        let (tell, told) = tokio::sync::oneshot::channel();
+        crate::tasks::TaskManager::default().spawn("ada", "vm.delete", target("lab", "web"), "", |task| async move {
+            let _ = tell.send(remove(&task, &kube, &p).await);
+            Ok(None)
+        });
+        told.await.unwrap()
+    }
+
+    fn asks(delete_disks: bool, shared_too: bool) -> DeleteParams {
+        DeleteParams { namespace: "lab".into(), name: "web".into(), delete_disks, shared_too }
+    }
+
+    fn of_vm(volumes: Value) -> Value {
+        json!({ "metadata": { "resourceVersion": "7" }, "spec": { "template": { "spec": { "volumes": volumes } } } })
+    }
+
+    /// `web` has a disk of its own and one that `db` uses as well, like its Secret.
+    fn sharing(listed: bool) -> (Kube, Calls) {
+        let gone = std::sync::atomic::AtomicBool::new(false);
+        cluster(move |call, _| match call {
+            "DELETE virtualmachines/web" => {
+                gone.store(true, std::sync::atomic::Ordering::Relaxed);
+                (200, json!({}))
+            }
+            "GET virtualmachines/web" if gone.load(std::sync::atomic::Ordering::Relaxed) => refused(404),
+            "GET virtualmachines/web" => (
+                200,
+                of_vm(json!([
+                    { "name": "root", "dataVolume": { "name": "web-root" } },
+                    { "name": "data", "persistentVolumeClaim": { "claimName": "shared" } },
+                ])),
+            ),
+            "GET virtualmachines" if listed => (
+                200,
+                json!({ "items": [of_vm(json!([
+                    { "name": "data", "persistentVolumeClaim": { "claimName": "shared" } },
+                    { "name": "seed", "cloudInitNoCloud": { "secretRef": { "name": "web-shared" } } },
+                ]))] }),
+            ),
+            "GET virtualmachines" => refused(403),
+            "GET secrets?labelSelector=kubevirt.io%2Fvm%3Dweb" => (
+                200,
+                json!({ "items": [{ "metadata": { "name": "web-cloudinit" } }, { "metadata": { "name": "web-shared" } }] }),
+            ),
+            call if call.starts_with("DELETE") => (200, json!({})),
+            _ => refused(500),
+        })
+    }
+
+    #[tokio::test]
+    async fn a_disk_another_vm_uses_is_kept_unless_it_is_asked_for() {
+        let (kube, calls) = sharing(true);
+        removed(kube, asks(true, false)).await.unwrap();
+        assert_eq!(
+            writes(&calls),
+            [
+                "DELETE virtualmachines/web",
+                "DELETE datavolumes/web-root",
+                "DELETE persistentvolumeclaims/web-root",
+                "DELETE secrets/web-cloudinit",
+            ]
+        );
+
+        let (kube, calls) = sharing(true);
+        removed(kube, asks(true, true)).await.unwrap();
+        assert!(writes(&calls).contains(&"DELETE persistentvolumeclaims/shared".to_string()));
+    }
+
+    #[tokio::test]
+    async fn disks_are_kept_when_who_else_uses_them_cannot_be_read() {
+        let (kube, calls) = sharing(false);
+        let said = removed(kube, asks(true, false)).await.unwrap_err().message;
+        assert!(said.contains("its disks were kept"), "{said}");
+        assert_eq!(writes(&calls), ["DELETE virtualmachines/web"]);
+
+        let (kube, calls) = sharing(false);
+        removed(kube, asks(false, false)).await.unwrap();
+        assert_eq!(writes(&calls), ["DELETE virtualmachines/web"]);
+    }
+
+    #[tokio::test]
+    async fn a_secret_left_by_an_earlier_vm_of_the_name_is_taken_over() {
+        let ours = json!({ "kind": "Secret", "metadata": { "name": "web-cloudinit" } });
+        for (label, used, taken) in [("web", false, true), ("web", true, false), ("db", false, false)] {
+            let (kube, calls) = cluster(move |call, _| match call {
+                "POST secrets" => refused(409),
+                "GET secrets/web-cloudinit" => {
+                    (200, json!({ "metadata": { "resourceVersion": "3", "labels": { "kubevirt.io/vm": label } } }))
+                }
+                "GET virtualmachines" if used => (
+                    200,
+                    json!({ "items": [of_vm(json!([{ "cloudInitNoCloud": { "secretRef": { "name": "web-cloudinit" } } }]))] }),
+                ),
+                "GET virtualmachines" => (200, json!({ "items": [] })),
+                "PUT secrets/web-cloudinit" => (200, json!({})),
+                _ => refused(500),
+            });
+            let collection = ResourceRef::new("v1", "secrets").ns("lab").path().unwrap();
+            let made = create_or_replace_left(&kube, "lab", "web", &collection, &ours).await;
+            assert_eq!(made.map_err(|e| e.status), if taken { Ok(()) } else { Err(409) }, "{label} {used}");
+            assert_eq!(writes(&calls).len(), if taken { 2 } else { 1 });
+        }
+    }
+
+    #[tokio::test]
+    async fn a_volume_is_added_to_what_somebody_else_just_changed() {
+        let version = std::sync::atomic::AtomicU64::new(1);
+        let (kube, calls) = cluster(move |call, body| {
+            let now = version.load(std::sync::atomic::Ordering::Relaxed);
+            match call {
+                "GET virtualmachines/web" => {
+                    let mut vm = of_vm(json!((0..now).map(|n| json!({ "name": format!("d{n}") })).collect::<Vec<_>>()));
+                    vm["metadata"]["resourceVersion"] = json!(now.to_string());
+                    // Somebody else adds one right after the first read.
+                    version.store(2, std::sync::atomic::Ordering::Relaxed);
+                    (200, vm)
+                }
+                _ if body["metadata"]["resourceVersion"] == json!(now.to_string()) => (200, json!({})),
+                _ => refused(409),
+            }
+        });
+        let changed = change_volumes(&kube, "lab", "web", |volumes, _| {
+            volumes.push(json!({ "name": "new" }));
+            true
+        });
+        assert!(changed.await.unwrap());
+        let sent = calls.lock().unwrap().last().unwrap().1.clone();
+        assert_eq!(
+            sent["spec"]["template"]["spec"]["volumes"],
+            json!([{ "name": "d0" }, { "name": "d1" }, { "name": "new" }])
+        );
+
+        let (kube, calls) =
+            cluster(|call, _| if call.starts_with("GET") { (200, of_vm(json!([]))) } else { refused(409) });
+        assert_eq!(change_volumes(&kube, "lab", "web", |_, _| true).await.unwrap_err().status, 409);
+        assert_eq!(writes(&calls).len(), 5);
     }
 }

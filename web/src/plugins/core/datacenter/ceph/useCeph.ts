@@ -60,7 +60,8 @@ export interface CephOsd {
   writeOps: number
   readBytes: number
   writeBytes: number
-  flags: string[]
+  /** `null` when Ceph did not say, which is not the same as none. */
+  flags: string[] | null
 }
 
 export interface CephOsds {
@@ -68,7 +69,7 @@ export interface CephOsds {
   reason?: string
   manage?: boolean
   osds?: CephOsd[]
-  flags?: string[]
+  flags?: string[] | null
   hosts?: Array<{ name: string; services: string[] }>
   pgStatuses?: Record<string, number>
   scrubStatus?: string

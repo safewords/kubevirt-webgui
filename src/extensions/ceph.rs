@@ -617,6 +617,20 @@ fn num(v: &Value, ptr: &str) -> Value {
     v.pointer(ptr).cloned().unwrap_or(Value::Null)
 }
 
+/// The flags set on each OSD, or `None` when the answer cannot be read. Not
+/// known is not the same as none set: `noout` decides what a reboot does.
+fn flags_by_osd(answer: &Value) -> Option<HashMap<i64, Value>> {
+    let entries = answer.as_array()?.iter();
+    // The answer mixes state ("exists", "up") in with the flags; keep the flags.
+    let flags = entries.filter_map(|e| {
+        let flags = e.get("flags")?.as_array()?.iter();
+        let flags = flags.filter(|f| f.as_str().is_some_and(|f| OSD_FLAGS.contains(&f))).cloned().collect();
+        Some((e.get("osd")?.as_i64()?, Value::Array(flags)))
+    });
+    Some(flags.collect())
+}
+
+/// `flags`, of the cluster and of each OSD, is `null` when Ceph did not say.
 async fn osds(ctx: Ctx, _: Value) -> RpcResult {
     ctx.session()?;
     let Some(config) = dashboard_config(&ctx) else {
@@ -634,23 +648,7 @@ async fn osds(ctx: Ctx, _: Value) -> RpcResult {
         Ok(v) => v,
         Err(e) => return Ok(json!({ "available": false, "reason": e.to_string(), "manage": manage })),
     };
-    let per_osd_flags: HashMap<i64, Value> = individual
-        .ok()
-        .and_then(|v| v.as_array().cloned())
-        .unwrap_or_default()
-        .into_iter()
-        // The answer mixes state ("exists", "up") in with the flags; keep the flags.
-        .filter_map(|e| {
-            let flags: Vec<Value> = e
-                .get("flags")?
-                .as_array()?
-                .iter()
-                .filter(|f| f.as_str().is_some_and(|f| OSD_FLAGS.contains(&f)))
-                .cloned()
-                .collect();
-            Some((e.get("osd")?.as_i64()?, Value::Array(flags)))
-        })
-        .collect();
+    let per_osd_flags = individual.ok().as_ref().and_then(flags_by_osd);
     let osds: Vec<Value> = list
         .as_array()
         .cloned()
@@ -675,7 +673,7 @@ async fn osds(ctx: Ctx, _: Value) -> RpcResult {
                 "writeOps": num(o, "/stats/op_w"),
                 "readBytes": num(o, "/stats/op_out_bytes"),
                 "writeBytes": num(o, "/stats/op_in_bytes"),
-                "flags": per_osd_flags.get(&id).cloned().unwrap_or(json!([])),
+                "flags": per_osd_flags.as_ref().map(|by_osd| by_osd.get(&id).cloned().unwrap_or(json!([]))),
             })
         })
         .collect();
@@ -698,7 +696,7 @@ async fn osds(ctx: Ctx, _: Value) -> RpcResult {
         "available": true,
         "manage": manage,
         "osds": osds,
-        "flags": flags.unwrap_or(json!([])),
+        "flags": flags.ok().filter(Value::is_array),
         "hosts": hosts,
         "pgStatuses": num(&health, "/pg_info/statuses"),
         "scrubStatus": num(&health, "/scrub_status"),
@@ -913,6 +911,14 @@ async fn flag(ctx: Ctx, p: Value) -> RpcResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flags_that_cannot_be_read_are_not_known_rather_than_clear() {
+        let answer = json!([{ "osd": 3, "flags": ["exists", "up", "noout"] }, { "osd": 4, "flags": ["exists"] }]);
+        let flags = flags_by_osd(&answer).unwrap();
+        assert_eq!((&flags[&3], &flags[&4]), (&json!(["noout"]), &json!([])));
+        assert!(flags_by_osd(&json!({ "detail": "no" })).is_none());
+    }
 
     const SAMPLE: &str = r#"
 # HELP ceph_health_status Cluster health status

@@ -53,6 +53,15 @@ struct Inbound {
     params: Value,
 }
 
+/// Whose answer a frame too large to take in is, and nothing else of it.
+fn id_of(text: &str) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Id {
+        id: Option<String>,
+    }
+    serde_json::from_str::<Id>(text).ok()?.id
+}
+
 /// Browsers attach `Origin` to every socket; a page on another site must not
 /// be able to drive this one with a visitor's open session.
 pub fn origin_allowed(state: &State, request: &Request) -> bool {
@@ -115,7 +124,7 @@ impl WebSocketHandler for Gateway {
         };
 
         if text.len() > self.state.settings.max_frame_bytes {
-            conn.send(&error_frame(None, &RpcError::bad_request("frame too large")));
+            conn.send(&error_frame(id_of(&text).as_deref(), &RpcError::bad_request("frame too large")));
             return Ok(());
         }
 
@@ -199,5 +208,17 @@ impl WebSocketHandler for Gateway {
         if let Some(conn) = self.conns.lock().unwrap().remove(&socket.id()) {
             conn.cancel_all();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_frame_too_large_is_refused_to_the_call_that_sent_it() {
+        assert_eq!(id_of(r#"{"op":"call","params":{"id":"no","x":[1]},"id":"c7"}"#).as_deref(), Some("c7"));
+        assert_eq!(id_of(r#"{"op":"ping"}"#), None);
+        assert_eq!(id_of("not a frame"), None);
     }
 }

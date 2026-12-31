@@ -37,7 +37,7 @@ Calls are dispatched as independent tasks, so a `vm.migrate` that takes minutes
 never holds up a `resource.get` sent after it (`src/gateway/mod.rs`).
 
 A frame larger than `GUI_MAX_FRAME_BYTES` (16 MiB by default) is refused with
-`BadRequest: frame too large` rather than allocated.
+`BadRequest: frame too large`, answered to the call's `id`.
 
 ## The hello frame
 

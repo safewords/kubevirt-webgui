@@ -103,5 +103,5 @@ export async function destroy(ctx: ObjectContext) {
         ]
       : [],
   })
-  if (answer) await run(`Remove ${ctx.name}`, () => vmApi.delete(ctx.namespace!, ctx.name, others.length ? answer.options.disks : true), { openLog: true })
+  if (answer) await run(`Remove ${ctx.name}`, () => vmApi.delete(ctx.namespace!, ctx.name, others.length ? answer.options.disks : true, users.length > 0 && answer.options.disks), { openLog: true })
 }

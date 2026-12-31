@@ -207,6 +207,25 @@ pub struct Kube {
 }
 
 impl Kube {
+    /// An API server for tests: `answer` gets the method, the path with its
+    /// query, and the body, and gives the status and the body back.
+    #[cfg(test)]
+    pub(crate) fn answering(answer: impl Fn(&Method, &str, Value) -> (u16, Value) + Send + Sync + 'static) -> Self {
+        let answer = std::sync::Arc::new(answer);
+        let service = tower::service_fn(move |request: Request<Body>| {
+            let answer = answer.clone();
+            async move {
+                let (head, body) = request.into_parts();
+                let sent = body.collect().await?.to_bytes();
+                let path = head.uri.path_and_query().map_or_else(String::new, ToString::to_string);
+                let (status, body) = answer(&head.method, &path, serde_json::from_slice(&sent).unwrap_or_default());
+                let answered = http::Response::builder().status(status).body(Body::from(body.to_string().into_bytes()));
+                Ok::<_, tower::BoxError>(answered?)
+            }
+        });
+        Self { client: kube::Client::new(service, "default") }
+    }
+
     /// The underlying client, for the typed kube-rs APIs (port-forwarding).
     #[must_use]
     pub fn client(&self) -> kube::Client {

@@ -92,6 +92,15 @@ fn safe_next(next: Option<&str>) -> String {
     }
 }
 
+/// The page asked for, with its query: that is where the tab, the filter and
+/// the search somebody bookmarked are.
+fn here(request: &Request) -> String {
+    match request.query_string() {
+        "" => request.path().to_string(),
+        query => format!("{}?{query}", request.path()),
+    }
+}
+
 /// A browser navigating to a page, as opposed to fetching an asset or a module.
 fn wants_page(request: &Request) -> bool {
     let path = request.path();
@@ -180,7 +189,7 @@ pub async fn serve(state: Arc<State>, request: Req) -> Response {
         return crate::spa::serve(request).await;
     }
     if wants_page(&request) {
-        let next = safe_next(Some(request.path()));
+        let next = safe_next(Some(&here(&request)));
         return login_page(&state.settings.product_name, &next, None, StatusCode::OK);
     }
     unauthorized()
@@ -289,6 +298,13 @@ mod tests {
         assert_eq!(safe_next(Some("/a\r\nSet-Cookie: x=y")), "/");
         assert_eq!(safe_next(Some("relative")), "/");
         assert_eq!(safe_next(None), "/");
+    }
+
+    #[test]
+    fn signing_in_goes_on_to_the_page_and_its_query() {
+        let asked = |uri: &str| here(&Request::builder().uri(uri).build());
+        assert_eq!(asked("/n/Node/n1?tab=disks&q=a%20b"), "/n/Node/n1?tab=disks&q=a%20b");
+        assert_eq!(asked("/n/Node/n1"), "/n/Node/n1");
     }
 
     #[test]

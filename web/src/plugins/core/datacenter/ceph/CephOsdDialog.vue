@@ -93,7 +93,7 @@ function reweight() {
   act('reweight', `Reweight osd.${props.id} from ${from} to ${to}`, message, { weight: to }, to === 0)
 }
 async function toggleNoout() {
-  const enable = !osd.value?.flags.includes('noout')
+  const enable = !osd.value?.flags?.includes('noout')
   const ok = await confirm({
     title: `${enable ? 'Set' : 'Clear'} noout on osd.${props.id}`,
     message: enable ? `If osd.${props.id} goes down, Ceph keeps it “in” and does not copy its data elsewhere. For maintenance on this one disk.` : `Ceph reacts normally if osd.${props.id} goes down.`,
@@ -114,7 +114,8 @@ async function toggleNoout() {
         <div class="card p-2.5">
           <h3 class="text-xs font-normal text-fg-muted">State</h3>
           <div class="font-semibold" :class="!osd ? '' : osd.up && osd.in ? 'text-ok' : osd.up ? 'text-warn' : 'text-bad'">{{ osd ? `${osd.up ? 'up' : 'down'} · ${osd.in ? 'in' : 'out'}` : '—' }}</div>
-          <div v-if="osd?.flags.length" class="text-xs text-warn">{{ osd.flags.join(', ') }}</div>
+          <div v-if="osd && !osd.flags" class="text-xs text-warn">flags not known</div>
+          <div v-else-if="osd?.flags?.length" class="text-xs text-warn">{{ osd.flags.join(', ') }}</div>
         </div>
         <div class="card p-2.5">
           <h3 class="text-xs font-normal text-fg-muted">Fill</h3>
@@ -201,7 +202,7 @@ async function toggleNoout() {
               <button type="button" class="btn" :disabled="!osd.up" @click="markDown"><Fa :icon="faArrowDown" /> Mark down</button>
               <button type="button" class="btn" :disabled="!osd.up" @click="scrub(false)"><Fa :icon="faMagnifyingGlass" /> Scrub</button>
               <button type="button" class="btn" :disabled="!osd.up" @click="scrub(true)"><Fa :icon="faMagnifyingGlass" /> Deep scrub</button>
-              <button type="button" class="btn" @click="toggleNoout"><Fa :icon="faFlag" /> {{ osd.flags.includes('noout') ? 'Clear noout' : 'Set noout' }}</button>
+              <button type="button" class="btn" :disabled="!osd.flags" :title="osd.flags ? undefined : 'Ceph did not say which flags are set'" @click="toggleNoout"><Fa :icon="faFlag" /> {{ osd.flags?.includes('noout') ? 'Clear noout' : 'Set noout' }}</button>
             </div>
             <form class="flex flex-wrap items-center gap-2" novalidate @submit.prevent="reweight">
               <Field v-slot="field" label="Reweight" hint="From 0 (hold nothing) to 1 (its full share)." :error="weightError" class="max-w-52">

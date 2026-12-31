@@ -145,6 +145,15 @@ export const LookingOnly: Story = {
     await expect(canvas.queryByRole('button', { name: /maintenance/ })).toBeNull()
   },
 }
+/** Ceph answers, and says nothing of its flags: they may be set, so none is shown as clear to change. */
+export const FlagsNotKnown: Story = {
+  parameters: { app: { gateway: ceph({ status: () => cephStatus({ flags: undefined }), osds: () => cephOsds({ flags: null, osds: cephOsds().osds.map((o: any) => ({ ...o, flags: null })) }) }) } },
+  async play({ canvas }) {
+    await expect(await canvas.findByText(/Which flags are set is not known/)).toBeVisible()
+    await expect(canvas.getByRole('switch', { name: /\(noscrub\)/ })).toBeDisabled()
+    for (const button of canvas.getAllByRole('button', { name: /for maintenance/ })) await expect(button).toBeDisabled()
+  },
+}
 export const NoOsds: Story = {
   parameters: { app: { gateway: ceph({ status: () => cephStatus({ osds: undefined, flags: undefined }), osds: () => ({ available: true, manage: true, osds: [] }) }) } },
   async play({ canvas }) {

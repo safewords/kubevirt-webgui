@@ -46,7 +46,8 @@ const hosts = computed(() => {
     const daemons = (services.get(name) ?? []).filter((s) => !s.startsWith('osd.')).map((s) => s.split('.')[0])
     return {
       name,
-      resting: list.length > 0 && list.every((x) => x.flags.includes('noout')),
+      resting: list.length > 0 && list.every((x) => x.flags?.includes('noout')),
+      flagsKnown: list.every((x) => x.flags),
       osds: list,
       total,
       used,
@@ -67,7 +68,10 @@ const fill = (x: CephOsd) => fillOf(x.usedBytes, x.totalBytes)
 const shade = (f: number) => (f > 0.85 ? 'bg-bad' : f > 0.7 ? 'bg-warn' : 'bg-accent')
 const latencyOf = (id: number) => latency.value.get(id)?.commitLatencyMs ?? null
 
-const flagsSet = computed(() => new Set(o.value?.flags ?? ceph.status?.flags ?? []))
+/** The dashboard's answer, else that of the prometheus figures. `undefined`: neither says. */
+const flags = computed(() => o.value?.flags ?? ceph.status?.flags)
+const flagsSet = computed(() => new Set(flags.value))
+const whyFixed = computed(() => (!manage.value ? 'Needs permission to update nodes' : flags.value ? undefined : 'Ceph did not say which flags are set'))
 
 async function toggleFlag(name: string, label: string, meaning: string) {
   const enable = !flagsSet.value.has(name)
@@ -84,7 +88,7 @@ async function toggleFlag(name: string, label: string, meaning: string) {
 
 async function maintenance(host: string, list: CephOsd[]) {
   const ids = list.map((x) => x.id)
-  const enable = !list.every((x) => x.flags.includes('noout'))
+  const enable = !list.every((x) => x.flags?.includes('noout'))
   const ok = await confirm({
     title: enable ? `Prepare ${host} for maintenance` : `End maintenance on ${host}`,
     message: enable
@@ -120,7 +124,7 @@ function open(x: CephOsd) {
           <span v-if="h.node" class="chip text-xs" :class="h.node === 'Ready' ? 'text-ok' : 'text-bad'">node {{ h.node === 'Ready' ? 'ready' : 'not ready' }}</span>
           <span v-for="d in h.daemons" :key="d" class="chip mono text-xs" :title="`runs a Ceph ${d}`">{{ d }}</span>
           <span class="ml-auto text-xs text-fg-muted">{{ h.total ? `${bytes(h.used)} of ${bytes(h.total)} · ${plural(h.osds.length, 'OSD')}` : '' }}</span>
-          <button v-if="manage && h.name && h.osds.length" type="button" class="btn btn-ghost btn-sm" :aria-label="h.resting ? `End maintenance on ${h.name}` : `Prepare ${h.name} for maintenance`" @click="maintenance(h.name, h.osds)">
+          <button v-if="manage && h.name && h.osds.length" type="button" class="btn btn-ghost btn-sm" :aria-label="h.resting ? `End maintenance on ${h.name}` : `Prepare ${h.name} for maintenance`" :disabled="!h.flagsKnown" :title="h.flagsKnown ? undefined : 'Ceph did not say which flags are set'" @click="maintenance(h.name, h.osds)">
             <Fa :icon="faPowerOff" /> {{ h.resting ? 'End maintenance' : 'Maintenance' }}
           </button>
         </div>
@@ -186,17 +190,18 @@ function open(x: CephOsd) {
     <section class="card">
       <h2 class="card-header flex items-center gap-2"><Fa :icon="faFlag" class="text-fg-muted" /> Cluster flags</h2>
       <p class="px-3 pt-2 text-fg-muted">These change how Ceph reacts to OSDs going down. Most are for planned maintenance: set them before, clear them after. For one machine, prefer its Maintenance button above.</p>
+      <p v-if="o?.available && !flags" class="px-3 pt-2 text-warn" role="status">Which flags are set is not known: Ceph did not say. Those below may be set all the same.</p>
       <ul class="grid gap-x-6 gap-y-2 p-3 md:grid-cols-2">
         <li v-for="f in FLAGS" :key="f.name" class="flex items-start gap-2.5">
           <button
             type="button"
             class="inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors disabled:cursor-not-allowed"
             :class="flagsSet.has(f.name) ? 'border-warn bg-warn' : 'border-line-strong bg-surface-2'"
-            :disabled="!manage"
+            :disabled="!!whyFixed"
             role="switch"
             :aria-checked="flagsSet.has(f.name)"
             :aria-label="`${f.label} (${f.name})`"
-            :title="manage ? undefined : 'Needs permission to update nodes'"
+            :title="whyFixed"
             @click="toggleFlag(f.name, f.label, f.meaning)"
           >
             <span class="size-4 rounded-full border border-line-strong bg-surface-1 shadow transition-transform" :class="flagsSet.has(f.name) ? 'translate-x-5.5' : 'translate-x-0.5'" />

@@ -240,6 +240,14 @@ export const WithoutDashboard: Story = {
     await expect(await screen.findByText(/Ceph no longer lists osd\.0/)).toBeVisible()
   },
 }
+/** Ceph does not say which flags are set: noout may be. */
+export const FlagsNotKnown: Story = {
+  parameters: { app: { gateway: ceph({ osds: () => cephOsds({ osds: [osd(0, { flags: null })] }) }) } },
+  async play() {
+    await expect(await screen.findByText('flags not known')).toBeVisible()
+    await expect(screen.getByRole('button', { name: 'Set noout' })).toBeDisabled()
+  },
+}
 export const LookingOnly: Story = {
   parameters: { app: { gateway: ceph({ osds: () => cephOsds({ manage: false, osds: [osd(0, { flags: ['noout'], in: false, usedBytes: GiB })] }) }) } },
   async play() {

@@ -661,6 +661,14 @@ a still-terminating guest. It then deletes each DataVolume and PVC named by the
 VM's volumes, and, for a DataVolume, its same-named PVC if one is left behind,
 so no disk is orphaned. Failures are logged rather than aborting the rest.
 
+A disk another VM of the namespace uses is kept, and the task log says so,
+unless the call says `sharedToo`, as the confirmation does once it has named
+those VMs. When the VMs cannot be listed, no disk is deleted.
+
+Secrets labelled `kubevirt.io/vm: <name>`, such as the cloud-init one the wizard
+makes, go with the VM unless another VM uses them: a clone keeps its original's.
+One left by an earlier VM of the same name is taken over by `vm.create`.
+
 ## What needs which cluster feature
 
 | Feature | Needs | Without it |

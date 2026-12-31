@@ -93,3 +93,6 @@ similar_names = "allow"
 struct_excessive_bools = "allow"
 too_many_lines = "allow"
 unused_self = "allow"
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }

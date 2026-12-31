@@ -207,6 +207,8 @@ describe('removing a VM', () => {
     const props = await remove()
     expect(props.options[0]).toMatchObject({ label: 'Also destroy app-root, archive, logs and the data on them', default: false, hint: 'Used by second as well, which would lose it.' })
     expect(calls('vm.delete')).toEqual([])
+    await remove({ disks: true })
+    expect(calls('vm.delete')).toEqual([{ namespace: NAMESPACE, name: 'app', deleteDisks: true, sharedToo: true }])
   })
 })
 
