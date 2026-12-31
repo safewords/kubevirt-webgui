@@ -94,6 +94,10 @@ This is re-evaluated while the GUI runs (discovery is re-read every minute). A
 plugin whose CRD is installed appears without a reload; one whose CRD is
 removed has its panels, actions and views withdrawn and `teardown()` called.
 
+A contribution with the id of one that is there already (a panel or an action:
+of the same kind) takes its place. When the plugin is withdrawn, the one it
+replaced comes back.
+
 ## Permissions
 
 `access(ctx)` returns one `AccessCheck` or several. The result greys the button
