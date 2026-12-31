@@ -23,7 +23,7 @@ const rows = computed(() =>
       const io = e.involvedObject ?? {}
       return props.objects.some((o) => o.name === io.name && (!o.kind || o.kind === io.kind)) || (props.prefixes ?? []).some((p) => io.name?.startsWith(p))
     })
-    .map((e: KObject) => ({ e, ts: Date.parse(e.lastTimestamp ?? e.eventTime ?? e.metadata.creationTimestamp ?? '') || 0 }))
+    .map((e: KObject) => ({ e, ts: Date.parse(e.series?.lastObservedTime ?? e.lastTimestamp ?? e.eventTime ?? e.metadata.creationTimestamp ?? '') || 0 }))
     .sort((a, b) => b.ts - a.ts),
 )
 </script>
@@ -44,7 +44,7 @@ const rows = computed(() =>
       </thead>
       <tbody>
         <tr v-for="{ e, ts } in rows" :key="e.metadata.uid">
-          <td class="tabular-nums" :title="dateTime(ts)">{{ age(ts) }} ago</td>
+          <td class="tabular-nums" :title="dateTime(ts)">{{ ts ? `${age(ts)} ago` : '—' }}</td>
           <td :class="e.type === 'Warning' ? 'text-warn' : 'text-fg-muted'">{{ e.type }}</td>
           <td>{{ e.reason }}</td>
           <td class="text-fg-muted">{{ e.involvedObject?.kind }}/{{ e.involvedObject?.name }}</td>
