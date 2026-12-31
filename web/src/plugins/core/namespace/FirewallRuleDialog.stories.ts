@@ -152,6 +152,21 @@ export const Ranges: Story = {
   },
 }
 
+export const Ports: Story = {
+  async play() {
+    const form = await open()
+    for (const [text, says] of [['65536', /“65536” is not a port/], ['0', /“0” is not a port/], ['90-80', /the range 90-80 ends before it starts/], ['80-90-100', /is not a port/], ['80-', /is not a port/], ['80-70000', /is not a port/], ['a--b', /is not a port/], ['a-name-too-long-for-a-port', /is not a port/]] as const) {
+      await set(form, 'Port 1: number, range or name', text)
+      await waitFor(() => expect(form.getByText(says)).toBeVisible())
+      await expect(add(form)).toBeDisabled()
+    }
+    for (const text of ['65535', '80-80', 'http-8080']) {
+      await set(form, 'Port 1: number, range or name', text)
+      await waitFor(() => expect(add(form)).toBeEnabled())
+    }
+  },
+}
+
 /** Beside "Any" the range would mean nothing, and the rule would let everybody in. */
 export const AnyAndOthers: Story = {
   async play() {

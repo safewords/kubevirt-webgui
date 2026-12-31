@@ -132,9 +132,15 @@ function peerProblem(peer: Peer): string | null {
   if (peer.kind === 'vm' && !peer.vm) return 'choose a VM'
   return null
 }
+const isPort = (text: string) => /^\d{1,5}$/.test(text) && Number(text) >= 1 && Number(text) <= 65535
+/** A port's name, as a container declares it. */
+const isPortName = (text: string) => /^(?=.*[a-z])(?!.*--)[a-z0-9]([a-z0-9-]{0,13}[a-z0-9])?$/.test(text)
 function portProblem({ port }: Port): string | null {
   const text = port.trim()
-  return !text || /^\d+(-\d+)?$/.test(text) || /^[a-z0-9-]+$/.test(text) ? null : `“${text}” is not a port, range or port name`
+  if (!text || isPort(text) || isPortName(text)) return null
+  const [from, to, more] = text.split('-')
+  if (to !== undefined && more === undefined && isPort(from) && isPort(to)) return Number(from) <= Number(to) ? null : `the range ${text} ends before it starts`
+  return `“${text}” is not a port (1 to 65535), a range or a port name`
 }
 
 const problems = computed(() =>
