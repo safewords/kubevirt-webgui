@@ -209,3 +209,26 @@ it('reads a message out of anything thrown', async () => {
   expect(errorMessage(new Error('broken'))).toBe('broken')
   expect(errorMessage('plain')).toBe('plain')
 })
+
+describe('a call the person was told has failed', () => {
+  it('is not sent after the connection comes back', async () => {
+    const stop = outcome(gateway.call('vm.stop', { name: 'web-1' }))
+    await settle()
+    socket().drop()
+    await settle()
+    expect(stop.error).toMatchObject({ code: 'Disconnected' })
+    await vi.advanceTimersByTimeAsync(500)
+    socket().receive(hello)
+    await settle()
+    expect(sent()).toEqual([])
+  })
+
+  it('is not sent when it gave up waiting for the connection', async () => {
+    const stop = outcome(gateway.call('vm.stop', { name: 'web-1' }, { timeout: 5000 }))
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(stop.error).toMatchObject({ code: 'Timeout' })
+    socket().receive(hello)
+    await settle()
+    expect(sent()).toEqual([])
+  })
+})

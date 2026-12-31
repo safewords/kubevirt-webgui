@@ -79,7 +79,8 @@ class Gateway {
   private seq = 0
   private pending = new Map<string, Pending>()
   private subs = new Map<string, Sub>()
-  private queue: string[] = []
+  /** What waits for the connection, by id: a call that gives up takes its frame along. */
+  private queue = new Map<string, object>()
   private attempts = 0
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
   private pingTimer: ReturnType<typeof setInterval> | null = null
@@ -112,6 +113,7 @@ class Gateway {
       this.ready = false
       this.state.value = 'closed'
       if (this.pingTimer) clearInterval(this.pingTimer)
+      this.queue.clear()
       for (const [id, pending] of this.pending) {
         clearTimeout(pending.timer)
         pending.reject({ code: 'Disconnected', status: 0, message: 'the connection to the server was lost' })
@@ -160,7 +162,8 @@ class Gateway {
           /* the session store reports its own failures */
         }
         this.ready = true
-        for (const queued of this.queue.splice(0)) this.socket?.send(queued)
+        for (const queued of this.queue.values()) this.socket?.send(JSON.stringify(queued))
+        this.queue.clear()
         for (const sub of this.subs.values()) if (!sub.closed) this.sendSubscribe(sub)
         for (const waiter of this.helloWaiters.splice(0)) waiter(frame as Hello)
         this.startPing()
@@ -222,10 +225,9 @@ class Gateway {
     }, 20000)
   }
 
-  private send(frame: object, immediate = false) {
-    const text = JSON.stringify(frame)
-    if (this.socket && this.state.value === 'open' && (this.ready || immediate)) this.socket.send(text)
-    else this.queue.push(text)
+  private send(frame: { id: string; op: string; [key: string]: unknown }, immediate = false) {
+    if (this.socket && this.state.value === 'open' && (this.ready || immediate)) this.socket.send(JSON.stringify(frame))
+    else this.queue.set(frame.id, frame)
   }
 
   private raw(op: string, extra: object, timeout: number, immediate = false): Promise<any> {
@@ -233,6 +235,7 @@ class Gateway {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id)
+        this.queue.delete(id)
         reject({ code: 'Timeout', status: 0, message: `no answer from the server after ${timeout / 1000}s` })
       }, timeout)
       this.pending.set(id, { resolve, reject, timer })
