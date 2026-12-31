@@ -86,6 +86,30 @@ export const ClickedBeside: Story = {
   },
 }
 
+/** While something must not be interrupted there is no X, and Escape does nothing however often it is pressed. */
+export const NotClosable: Story = {
+  args: { closable: false, footer: false, fields: [], body: 'Moving the disks. This takes a minute.' },
+  async play() {
+    const user = await realUser()
+    await expect(await screen.findByRole('dialog', { name: 'New access key' })).toBeVisible()
+    await expect(screen.queryByRole('button', { name: 'Close' })).toBeNull()
+    for (let i = 0; i < 4; i++) await user.keyboard('{Escape}')
+    await user.click(page(), { position: { x: 5, y: 5 } })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    await expect(page()).toBeVisible()
+    await expect(closed).not.toHaveBeenCalled()
+  },
+}
+
+/** The browser may close it by itself. The parent hears of it as of any other way. */
+export const ClosedByTheBrowser: Story = {
+  async play() {
+    ;(await screen.findByRole<HTMLDialogElement>('dialog')).close()
+    await waitFor(() => expect(closed).toHaveBeenCalledWith(undefined))
+    await expect(opener()).toHaveFocus()
+  },
+}
+
 /** An editor or a console: most of the window. */
 export const Large: Story = { args: { large: true, body: 'Room for an editor.', fields: [] } }
 

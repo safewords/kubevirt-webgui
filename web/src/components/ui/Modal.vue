@@ -45,6 +45,16 @@ function onCancel(event: Event) {
   // `cancel` bubbles from a file input inside the dialog too.
   if (event.target === host.value && props.closable) emit('close')
 }
+
+/**
+ * The browser closed it by itself, as Chrome may on a second Escape in a row,
+ * whatever became of the first. It opens again, and the parent decides.
+ */
+function onNativeClose() {
+  if (!host.value) return
+  host.value.showModal()
+  if (props.closable) emit('close')
+}
 </script>
 
 <template>
@@ -55,6 +65,7 @@ function onCancel(event: Event) {
     :aria-labelledby="titleId"
     class="fixed inset-0 m-0 h-full max-h-none w-full max-w-none items-center justify-center bg-black/50 p-4 text-fg backdrop:bg-transparent open:flex"
     @cancel="onCancel"
+    @close="onNativeClose"
     @mousedown.self="closable && emit('close')"
   >
     <div class="card flex max-h-[92dvh] flex-col shadow-2xl shadow-black/40" :style="large ? { width: 'min(1200px, 96vw)', height: '86dvh' } : { width: `min(${width}, 100%)` }">
