@@ -8,3 +8,10 @@ deploy
 
 web/coverage
 web/storybook-static
+# The app builds without them.
+web/.storybook
+web/vitest.config.ts
+web/src/test
+web/src/Guide.mdx
+**/*.stories.ts
+**/*.test.ts

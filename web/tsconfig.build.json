@@ -1,0 +1,6 @@
+{
+  // The app alone: an image that builds it needs neither the stories nor the test setup.
+  "extends": "./tsconfig.json",
+  "include": ["src/**/*.ts", "src/**/*.d.ts", "src/**/*.vue"],
+  "exclude": ["src/test", "src/**/*.stories.ts", "src/**/*.test.ts"]
+}
