@@ -86,7 +86,7 @@ describe('an action', () => {
   it('says how it went', async () => {
     expect(await run('Save', async () => 'saved')).toBe('saved')
     expect(await run('Save', async () => 'saved', { quiet: true })).toBe('saved')
-    expect(await run('Delete', () => Promise.reject({ message: 'you may not' }))).toBeUndefined()
+    expect(await run('Delete', () => Promise.reject(new Error('you may not')))).toBeUndefined()
     expect(toasts()).toEqual([['success', 'Save', undefined, undefined], ['error', 'Delete', 'you may not', undefined]])
   })
 
