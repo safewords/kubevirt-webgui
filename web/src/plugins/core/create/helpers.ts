@@ -222,7 +222,7 @@ export function dataVolume(o: DataVolumeOptions): KObject {
 /** CDI wants `docker://` on registry URLs. */
 export function registryUrl(image: string): string {
   const trimmed = image.trim()
-  return /^[a-z]+:\/\//.test(trimmed) ? trimmed : `docker://${trimmed}`
+  return /^[a-z][a-z0-9+.-]*:\/\//.test(trimmed) ? trimmed : `docker://${trimmed}`
 }
 
 /** A best guess at an image's format from its URL, for the hint beside it. */
