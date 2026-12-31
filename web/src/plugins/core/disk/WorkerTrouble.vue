@@ -28,34 +28,36 @@ const failing = computed(() => {
 })
 
 const trouble = ref<Trouble | null>(null)
-let timer: ReturnType<typeof setInterval> | null = null
+let timer: ReturnType<typeof setInterval> | undefined
+/** Moves on when the answer to come is no longer about this. */
+let asked = 0
 
 async function load() {
-  const dv = props.dataVolume
-  if (!dv) return
+  const dv = props.dataVolume!
+  const ticket = ++asked
   try {
     const result = await gateway.call<{ trouble: Trouble | null }>('datavolume.diagnose', { namespace: dv.metadata.namespace, name: dv.metadata.name })
-    trouble.value = result.trouble
+    if (ticket === asked) trouble.value = result.trouble
   } catch {
     // Reading pods may be forbidden; the restart count still shows below.
   }
 }
 
 watch(
-  () => [failing.value, props.dataVolume?.status?.restartCount] as const,
-  ([isFailing]) => {
-    if (timer) clearInterval(timer)
-    timer = null
-    if (!isFailing) {
-      trouble.value = null
-      return
-    }
+  () => [failing.value, props.dataVolume?.status?.restartCount, props.dataVolume?.metadata.uid] as const,
+  ([isFailing, , uid], before) => {
+    clearInterval(timer)
+    asked++
+    // Another disk, or no trouble any more: what was said is not about this.
+    if (!isFailing || uid !== before?.[2]) trouble.value = null
+    if (!isFailing) return
     load()
     timer = setInterval(load, 15_000)
   },
   { immediate: true },
 )
-onBeforeUnmount(() => timer && clearInterval(timer))
+onBeforeUnmount(() => clearInterval(timer))
+const times = (n: number) => `${n} ${n === 1 ? 'time' : 'times'}`
 </script>
 
 <template>
@@ -66,7 +68,7 @@ onBeforeUnmount(() => timer && clearInterval(timer))
       <div v-if="trouble.hint" class="mt-1.5">{{ trouble.hint }}</div>
     </template>
     <template v-else>
-      Its worker pod has restarted {{ dataVolume?.status?.restartCount ?? 0 }} time(s). The Import Log shows its output.
+      {{ dataVolume?.status?.restartCount ? `Its worker pod has restarted ${times(dataVolume.status.restartCount)}.` : 'Its worker pod does not start.' }} The Import Log shows its output.
     </template>
   </Notice>
 </template>
