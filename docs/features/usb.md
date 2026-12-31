@@ -299,11 +299,10 @@ Two things to know before granting `usbdeviceclaims`:
 - **The forwarded traffic is not encrypted.** Everything the device carries
   crosses the pod network in the clear.
 
-**Known quirk:** the **Detach** button on the datacenter and node device tables
-is enabled by a `create usbdeviceclaims` check rather than a `delete` one, so a
-user granted delete but not create sees it greyed out. The buttons on the VM
-panel and the claims table are not gated at all — the API server refuses the
-delete, and the error arrives as a toast.
+Every **Attach** and **Detach** button follows these permissions. The device
+tables of the datacenter and of a node do not know the VM yet, so there
+**Attach** needs `create` in at least one namespace you can reach, and the
+dialog says so when the chosen VM is in a namespace where you may not.
 
 See also [virtual-machines.md](virtual-machines.md) for the VM panels,
 [datacenter.md](datacenter.md) for the datacenter screens, [tasks.md](tasks.md)

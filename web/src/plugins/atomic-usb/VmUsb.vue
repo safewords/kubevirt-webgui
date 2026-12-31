@@ -10,7 +10,7 @@ import { confirm, run } from '@/services/dialogs'
 import DataTable, { type Column } from '@/components/ui/DataTable.vue'
 import LoadError from '@/components/ui/LoadError.vue'
 import Notice from '@/components/ui/Notice.vue'
-import { useUsb, detachClaim, deviceLabel, followable } from './store'
+import { useUsb, canAttach, canDetach, detachClaim, deviceLabel, followable } from './store'
 
 const props = defineProps<{ ctx: ObjectContext }>()
 const usb = useUsb()
@@ -58,7 +58,7 @@ async function enablePassthrough() {
   )
 }
 
-const attachable = (device: KObject) => passthrough.value && !device.status?.attachedTo && device.status?.phase === 'Available'
+const attachable = (device: KObject) => passthrough.value && canAttach(props.ctx.namespace) && !device.status?.attachedTo && device.status?.phase === 'Available'
 
 async function attach(device: KObject) {
   // A double click gets here too, whatever the button says.
@@ -92,7 +92,7 @@ async function attach(device: KObject) {
         <template #cell-message="{ row, value }">
           <span class="flex items-center gap-2">
             <span class="truncate text-fg-muted">{{ value }}</span>
-            <button type="button" class="btn btn-sm btn-danger ml-auto" @click.stop="detachClaim(row)"><Fa :icon="faLinkSlash" /> Detach</button>
+            <button type="button" class="btn btn-sm btn-danger ml-auto" :disabled="!canDetach(ctx.namespace)" @click.stop="detachClaim(row)"><Fa :icon="faLinkSlash" /> Detach</button>
           </span>
         </template>
       </DataTable>
@@ -117,7 +117,7 @@ async function attach(device: KObject) {
         <template #cell-claim="{ row, value }">
           <span class="flex items-center gap-2">
             <span class="text-fg-muted">{{ value }}</span>
-            <button v-if="!row.status?.attachedTo && row.status?.phase === 'Available'" type="button" class="btn btn-sm ml-auto" :disabled="!passthrough" @click.stop="attach(row)"><Fa :icon="faPlug" /> Attach</button>
+            <button v-if="!row.status?.attachedTo && row.status?.phase === 'Available'" type="button" class="btn btn-sm ml-auto" :disabled="!attachable(row)" @click.stop="attach(row)"><Fa :icon="faPlug" /> Attach</button>
           </span>
         </template>
       </DataTable>

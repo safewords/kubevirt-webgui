@@ -153,6 +153,15 @@ export const Refused: Story = {
   },
 }
 
+export const NotAllowed: Story = {
+  args: { device: theDevice(drive), namespace: NAMESPACE, vm: 'web-1' },
+  parameters: { app: { denied: ['create usbdeviceclaims'] } },
+  async play() {
+    await expect(await screen.findByText(`You may not attach devices to machines in ${NAMESPACE}.`)).toBeVisible()
+    await expect(attach()).toBeDisabled()
+  },
+}
+
 /** The list of devices cannot be read. */
 export const NoDevices: Story = {
   parameters: { app: { denied: ['list usbdevices'] } },

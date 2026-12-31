@@ -10,7 +10,7 @@ import { age } from '@/util/format'
 import { routeTo } from '@/util/nav'
 import AttachUsbDialog from './AttachUsbDialog.vue'
 import UsbDevicesTable from './UsbDevicesTable.vue'
-import { detachClaim, useUsb } from './store'
+import { canAttachSomewhere, canDetach, detachClaim, useUsb } from './store'
 
 defineProps<{ ctx: ObjectContext }>()
 const usb = useUsb()
@@ -51,7 +51,7 @@ const claimColumns: Column<KObject>[] = [
     <section>
       <div class="mb-2 flex items-center gap-2">
         <h2 class="panel-title">USB devices</h2>
-        <button type="button" class="btn btn-sm btn-primary ml-auto" @click="openDialog(AttachUsbDialog, {})"><Fa :icon="faPlus" /> Attach device to VM</button>
+        <button type="button" class="btn btn-sm btn-primary ml-auto" :disabled="!canAttachSomewhere()" @click="openDialog(AttachUsbDialog, {})"><Fa :icon="faPlus" /> Attach device to VM</button>
       </div>
       <LoadError v-if="usb.devicesError" what="the USB devices" :error="usb.devicesError" @retry="usb.retryDevices" />
       <UsbDevicesTable v-else :devices="usb.devices" :loading="!usb.devicesSynced" />
@@ -70,7 +70,7 @@ const claimColumns: Column<KObject>[] = [
         <template #cell-age="{ row, value }">
           <span class="flex items-center gap-2">
             <span class="text-fg-muted">{{ value }}</span>
-            <button type="button" class="btn btn-sm btn-ghost ml-auto text-bad" @click.stop="detachClaim(row)"><Fa :icon="faLinkSlash" /> Detach</button>
+            <button type="button" class="btn btn-sm btn-ghost ml-auto text-bad" :disabled="!canDetach(row.metadata.namespace)" @click.stop="detachClaim(row)"><Fa :icon="faLinkSlash" /> Detach</button>
           </span>
         </template>
       </DataTable>

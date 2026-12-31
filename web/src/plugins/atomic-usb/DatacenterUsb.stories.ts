@@ -33,6 +33,15 @@ export const Default: Story = {
   },
 }
 
+export const NotAllowed: Story = {
+  parameters: { app: { denied: ['create usbdeviceclaims', 'delete usbdeviceclaims'] } },
+  async play({ canvas }) {
+    await canvas.findByText('Backup drive (1209:0002)')
+    await waitFor(() => expect(canvas.getByRole('button', { name: 'Attach device to VM' })).toBeDisabled())
+    for (const name of ['Attach', 'Detach']) for (const button of canvas.getAllByRole('button', { name })) await expect(button).toBeDisabled()
+  },
+}
+
 export const CannotRead: Story = {
   parameters: { app: { denied: ['list usbdevices', 'list usbdeviceclaims'] } },
   async play({ canvas }) {

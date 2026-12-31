@@ -11,7 +11,7 @@ import { gateway, errorMessage } from '@/api/gateway'
 import { useInventory } from '@/plugins/core/inventory'
 import { openTaskLog } from '@/services/dialogs'
 import { isDnsLabel } from '@/util/format'
-import { deviceLabel, followable, useUsb } from './store'
+import { canAttach, deviceLabel, followable, useUsb } from './store'
 
 const props = defineProps<{ device?: KObject | null; namespace?: string; vm?: string }>()
 const emit = defineEmits<{ close: [result?: boolean] }>()
@@ -43,6 +43,10 @@ const canFollow = computed(() => followable(device.value))
 const targetVm = computed(() => {
   const [ns, name] = target.value.split('/')
   return inv.vms.find((v) => v.metadata.namespace === ns && v.metadata.name === name) ?? null
+})
+const targetProblem = computed(() => {
+  const namespace = target.value.split('/')[0]
+  return namespace && !canAttach(namespace) ? `You may not attach devices to machines in ${namespace}.` : null
 })
 const passthrough = computed(() => !!targetVm.value?.spec?.template?.spec?.domain?.devices?.clientPassthrough)
 const claimProblem = computed(() => (claim.value.trim() && !isDnsLabel(claim.value.trim()) ? 'Lower case letters, digits and dashes, 63 at most.' : null))
@@ -86,7 +90,7 @@ async function save() {
           <option v-for="d in available" :key="d.metadata.uid" :value="d.metadata.name" :disabled="d.status?.phase !== 'Available'">{{ choice(d) }}</option>
         </select>
       </Field>
-      <Field v-slot="field" label="Virtual machine">
+      <Field v-slot="field" label="Virtual machine" :error="targetProblem">
         <select v-bind="field" v-model="target" class="input">
           <option value="" disabled>choose a VM</option>
           <option v-for="v in vms" :key="v" :value="v">{{ v }}</option>
@@ -111,7 +115,7 @@ async function save() {
     </div>
     <template #footer>
       <button type="button" class="btn" @click="emit('close')">Cancel</button>
-      <button type="button" class="btn btn-primary" :disabled="busy || !deviceName || !!deviceProblem || !target || !!claimProblem" @click="save">Attach</button>
+      <button type="button" class="btn btn-primary" :disabled="busy || !deviceName || !!deviceProblem || !target || !!targetProblem || !!claimProblem" @click="save">Attach</button>
     </template>
   </Modal>
 </template>

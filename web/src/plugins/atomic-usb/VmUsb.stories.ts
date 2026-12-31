@@ -109,6 +109,17 @@ export const EnableWhileRunning: Story = {
   },
 }
 
+export const NotAllowed: Story = {
+  parameters: { app: { denied: ['create usbdeviceclaims', 'delete usbdeviceclaims', 'patch virtualmachines'] } },
+  async play({ canvas }) {
+    await waitFor(async () => expect(within(await row(canvas, /web-1-radio/)).getByRole('button', { name: 'Detach' })).toBeDisabled())
+    const drive = await row(canvas, /Backup drive/)
+    await expect(within(drive).getByRole('button', { name: 'Attach' })).toBeDisabled()
+    await userEvent.dblClick(drive)
+    await expect(screen.queryByRole('dialog')).toBeNull()
+  },
+}
+
 export const Empty: Story = {
   parameters: { app: { objects: usbReady } },
   async play({ canvas }) {

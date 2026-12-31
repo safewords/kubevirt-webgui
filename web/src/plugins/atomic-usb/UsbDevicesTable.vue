@@ -3,13 +3,12 @@
 import { computed, ref } from 'vue'
 import { faPlug, faLinkSlash } from '@fortawesome/free-solid-svg-icons'
 import type { KObject } from '@/api/types'
-import { can } from '@/stores/access'
 import { openDialog } from '@/services/dialogs'
 import DataTable, { type Column } from '@/components/ui/DataTable.vue'
 import { age } from '@/util/format'
 import { routeTo } from '@/util/nav'
 import AttachUsbDialog from './AttachUsbDialog.vue'
-import { deviceLabel, detachClaim, useUsb } from './store'
+import { canAttachSomewhere, canDetach, deviceLabel, detachClaim, useUsb } from './store'
 
 const props = withDefaults(defineProps<{ devices: KObject[]; showNode?: boolean; loading?: boolean }>(), { showNode: true })
 const usb = useUsb()
@@ -27,10 +26,6 @@ const columns = computed<Column<KObject>[]>(() => [
   { key: 'claim', label: 'Attached to', value: (d) => (d.status?.attachedTo ? `${d.status.attachedTo.namespace}/${d.status.attachedTo.vmName}` : '') },
 ])
 
-const canAttach = (namespace?: string) => can({ verb: 'create', group: 'atomicusb.safewords.io', resource: 'usbdeviceclaims', namespace }) !== false
-// Detaching deletes the claim, so it is `delete` — gating it on `create` left
-// anyone who may only detach looking at a disabled button.
-const canDetach = (namespace?: string) => can({ verb: 'delete', group: 'atomicusb.safewords.io', resource: 'usbdeviceclaims', namespace }) !== false
 
 function claimFor(device: KObject): KObject | undefined {
   const a = device.status?.attachedTo
@@ -76,7 +71,7 @@ function detach(device: KObject) {
         >{{ value }}</RouterLink>
         <span v-else class="text-fg-subtle">—</span>
         <button v-if="row.status?.attachedTo" type="button" class="btn btn-sm btn-ghost ml-auto text-bad" :disabled="!canDetach(row.status.attachedTo.namespace)" @click.stop="detach(row)"><Fa :icon="faLinkSlash" /> Detach</button>
-        <button v-else-if="row.status?.phase === 'Available'" type="button" class="btn btn-sm ml-auto" @click.stop="attach(row)"><Fa :icon="faPlug" /> Attach</button>
+        <button v-else-if="row.status?.phase === 'Available'" type="button" class="btn btn-sm ml-auto" :disabled="!canAttachSomewhere()" @click.stop="attach(row)"><Fa :icon="faPlug" /> Attach</button>
       </span>
     </template>
   </DataTable>

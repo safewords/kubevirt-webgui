@@ -56,6 +56,13 @@ export function deviceLabel(device: KObject): string {
 /** A device with a serial of its own is known again wherever it is plugged in. */
 export const followable = (device: KObject | null) => !!device?.spec?.serial && String(device.spec.identity ?? '').startsWith('Serial')
 
+const claims = (verb: string, namespace?: string) => can({ verb, group: 'atomicusb.safewords.io', resource: 'usbdeviceclaims', namespace }) !== false
+/** Attaching creates a claim, detaching deletes one. Not known yet counts as allowed. */
+export const canAttach = (namespace?: string) => claims('create', namespace)
+export const canDetach = (namespace?: string) => claims('delete', namespace)
+/** Whether there is any namespace whose machines may be given a device. */
+export const canAttachSomewhere = () => canAttach() || useInventory().reachableNamespaces.some(canAttach)
+
 export async function detachClaim(claim: KObject) {
   const ok = await confirm({
     title: 'Detach USB device',
