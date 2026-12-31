@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** A one-series trend line with no axes — for a row or a card. Hover shows the value. */
+/** A one-series trend line with no axes, for a row or a card. Hover shows the value. */
 import { computed, ref } from 'vue'
 
 const props = withDefaults(

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * OSDs by machine: every disk Ceph stores data on, where it is, how full,
- * how busy, how fast — and the cluster flags that change how Ceph reacts
+ * how busy, how fast, and the cluster flags that change how Ceph reacts
  * while machines are down.
  */
 import { computed } from 'vue'

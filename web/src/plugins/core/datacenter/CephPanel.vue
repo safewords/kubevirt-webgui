@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Ceph: one panel, four views — the overview (is data safe, what to do,
+ * Ceph: one panel, four views: the overview (is data safe, what to do,
  * trends), OSDs by machine with management, pools and capacity, and what
  * Kubernetes knows (classes, CSI driver, disks).
  */

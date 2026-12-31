@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** Instance types and preferences — KubeVirt's answer to VM templates. */
+/** Instance types and preferences: KubeVirt's answer to VM templates. */
 import { computed, ref } from 'vue'
 import { faCubes, faSliders } from '@fortawesome/free-solid-svg-icons'
 import type { ObjectContext } from '@/plugins/registry'

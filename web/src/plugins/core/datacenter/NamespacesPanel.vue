@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** Namespaces — Proxmox's resource pools. */
+/** Namespaces: Proxmox's resource pools. */
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { faFolderPlus, faTrash, faRotate } from '@fortawesome/free-solid-svg-icons'
