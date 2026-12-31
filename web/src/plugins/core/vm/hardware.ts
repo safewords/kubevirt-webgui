@@ -11,7 +11,9 @@ import type { KObject } from '@/api/types'
 import { gateway } from '@/api/gateway'
 import { k8s } from '@/api/k8s'
 import { confirm, openDialog, run, toast } from '@/services/dialogs'
+import { useTasks } from '@/stores/tasks'
 import { bytes, quantity } from '@/util/format'
+import { liveInstance } from '@/util/kubevirt'
 import FormDialog from './FormDialog.vue'
 import NetworkDialog from './NetworkDialog.vue'
 import { copy, diskBus, diskType, disksOf, interfaceBinding, interfacesOf, networkLabel, networksOf, validSize, validWhole, volumeInfo, volumesOf } from './spec'
@@ -445,18 +447,20 @@ export async function removeDisk(ctx: ObjectContext, name: string, hotplugged: b
   const spec = ctx.object?.spec?.template?.spec
   const volume = volumesOf(spec).find((v) => v.name === name)
   const info = volumeInfo(volume)
-  const running = !!ctx.related.vmi
+  const running = liveInstance(ctx.related.vmi)
   const answer = await confirm({
-    title: `Remove disk ${name}`,
+    title: `Remove disk ${name} from ${ctx.name}`,
     message: `Detach ${name} (${info.label}${info.claim ? ` ${info.claim}` : ''}) from ${ctx.name}.${running && !hotplugged ? '\nThe VM is running: the disk stays attached until it restarts.' : ''}`,
     confirmText: 'Remove',
     danger: true,
-    options: info.claim ? [{ key: 'destroy', label: `Also destroy ${info.claim} and its data`, default: false, hint: 'Otherwise the disk is kept and can be attached again.' }] : [],
+    options: info.claim ? [{ key: 'destroy', label: `Also destroy ${info.claim} and its data`, default: false, hint: `Otherwise the disk is kept and can be attached again.${running && !hotplugged ? ` ${ctx.name} is running and still uses it: the data goes when it stops.` : ''}` }] : [],
   })
   if (!answer) return
 
   if (hotplugged && running) {
-    await run(`Unplug ${name}`, () => gateway.call('vm.volume.remove', { namespace: ctx.namespace, name: ctx.name, volume: name }), { openLog: true })
+    const started = await run(`Unplug ${name}`, () => gateway.call<{ task: string }>('vm.volume.remove', { namespace: ctx.namespace, name: ctx.name, volume: name }), { openLog: true })
+    // The guest may refuse to let go of it. Its data goes only once it has.
+    if (!started || !answer.options.destroy || (await useTasks().wait(started.task)).status !== 'ok') return
   } else {
     const ok = await run(`Remove disk ${name}`, () =>
       updateVm(ctx, (vm) => {

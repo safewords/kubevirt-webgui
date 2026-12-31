@@ -1,8 +1,9 @@
-import { beforeEach, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { KObject } from '@/api/types'
 import { closeDialog, dialogState } from '@/services/dialogs'
 import { startApp } from '@/test/app'
-import { calls, theCluster } from '@/test/gateway'
+import { type Answer, calls, fail, finishTask, startTask, theCluster } from '@/test/gateway'
+import { useTasks } from '@/stores/tasks'
 import { dataVolume, NAMESPACE, pvc, vm, vmi } from '@/test/fixtures/objects'
 import { contextOf } from '@/test/story'
 import type { ObjectContext } from '@/plugins/registry'
@@ -12,9 +13,10 @@ const APP = { apiVersion: 'kubevirt.io/v1', resource: 'virtualmachines', namespa
 let ctx: ObjectContext
 
 /** The VM `app`, its template changed by `spec`; running when it has an instance. */
-async function machine(spec: object = {}, { running = false, instance = {}, extra = {} }: { running?: boolean; instance?: object; extra?: object } = {}) {
+async function machine(spec: object = {}, { running = false, instance = {}, extra = {}, gateway = {} }: { running?: boolean; instance?: object; extra?: object; gateway?: Record<string, Answer> } = {}) {
   const objects = () => [vm('app', { ...extra, spec: { template: { spec }, ...(extra as any).spec } }), dataVolume('app-root'), pvc('app-root'), ...(running ? [vmi('app', instance)] : [])]
-  await startApp({ objects })
+  await startApp({ objects, gateway })
+  useTasks().start()
   ctx = contextOf({ kind: 'vm', name: 'app', namespace: NAMESPACE }, theCluster().objects)
 }
 const app = () => theCluster().get(APP) as KObject
@@ -48,4 +50,55 @@ it('does not quietly overcommit a VM whose size was only a request', async () =>
   await save(() => hardware.editMemory(ctx), { guest: '8Gi' })
   expect(spec().domain).toMatchObject({ memory: { guest: '8Gi' }, resources: { requests: {} } })
   expect(spec().domain.resources.requests).toEqual({})
+})
+
+const DISK = { namespace: NAMESPACE, name: 'app-root' }
+
+describe('removing a disk', () => {
+  const unplug = { 'vm.volume.remove': () => startTask('vm.volume.remove', { kind: 'VirtualMachine', namespace: NAMESPACE, name: 'app' }) }
+
+  it.each([
+    ['ok', 2],
+    ['error', 0],
+  ] as const)('destroys a hot-plugged one only after the guest let go of it (%s)', async (outcome, deleted) => {
+    await machine({}, { running: true, gateway: unplug })
+    void hardware.removeDisk(ctx, 'root', true)
+    await vi.waitFor(() => expect(dialogState.stack).toHaveLength(1))
+    answer({ destroy: true })
+    await vi.waitFor(() => expect(useTasks().running).toHaveLength(1))
+    await new Promise((r) => setTimeout(r, 30))
+    expect(calls('resource.delete')).toEqual([])
+    finishTask(useTasks().running[0].id, outcome)
+    await vi.waitFor(() => expect(calls('resource.delete')).toHaveLength(deleted))
+    expect(calls('resource.delete').map(({ name, namespace }) => ({ name, namespace }))).toEqual(Array(deleted).fill(DISK))
+  })
+
+  it('keeps the data of one that could not be unplugged, or whose data was not asked for', async () => {
+    for (const [gateway, options] of [[{ 'vm.volume.remove': fail(409, 'Conflict', 'the guest is busy') }, { destroy: true }], [unplug, {}]] as const) {
+      await machine({}, { running: true, gateway })
+      const removed = hardware.removeDisk(ctx, 'root', true)
+      await vi.waitFor(() => expect(dialogState.stack.at(-1)?.props.title).toBe('Remove disk root from app'))
+      closeDialog(dialogState.stack.at(-1)!.id, { options })
+      await removed
+      expect(calls('resource.delete')).toEqual([])
+    }
+  })
+
+  it('takes it out of the definition, and says when the data of a running VM goes', async () => {
+    await machine({ volumes: [{ name: 'root', dataVolume: { name: 'app-root' } }, { name: 'data', persistentVolumeClaim: { claimName: 'app-root' } }] }, { running: true, extra: { spec: { dataVolumeTemplates: [{ metadata: { name: 'app-root' } }, { metadata: { name: 'other' } }] } } })
+    void hardware.removeDisk(ctx, 'root', false)
+    await vi.waitFor(() => expect(dialogState.stack).toHaveLength(1))
+    expect(dialogState.stack[0].props).toMatchObject({ message: expect.stringContaining('stays attached until it restarts'), options: [{ hint: expect.stringContaining('the data goes when it stops') }] })
+    answer({ destroy: true })
+    await vi.waitFor(() => expect(calls('resource.delete')).toHaveLength(2))
+    expect(spec().volumes).toEqual([{ name: 'data', persistentVolumeClaim: { claimName: 'app-root' } }])
+    expect(app().spec.dataVolumeTemplates).toEqual([{ metadata: { name: 'other' } }])
+  })
+
+  it('does not promise a wait for an instance that has finished', async () => {
+    await machine({}, { running: true, instance: { status: { phase: 'Succeeded' } } })
+    void hardware.removeDisk(ctx, 'root', false)
+    await vi.waitFor(() => expect(dialogState.stack).toHaveLength(1))
+    expect(dialogState.stack[0].props.message).toBe('Detach root (DataVolume app-root) from app.')
+  })
 })
