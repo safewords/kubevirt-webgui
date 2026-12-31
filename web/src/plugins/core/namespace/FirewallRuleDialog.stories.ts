@@ -100,6 +100,18 @@ export const Outgoing: Story = {
   },
 }
 
+/** An instance that no VirtualMachine owns, or one that is not listed yet. */
+export const ForAnUnlistedVm: Story = {
+  args: { vm: 'handmade' },
+  async play() {
+    const form = await open()
+    await form.findByRole('option', { name: 'VM web-1' })
+    await expect(form.getByLabelText('Applies to')).toHaveValue('handmade')
+    await userEvent.click(add(form))
+    await expect((await made()).spec!.podSelector).toEqual(oneVm('handmade'))
+  },
+}
+
 export const Refused: Story = {
   parameters: { app: { gateway: { 'resource.create': fail(422, 'Invalid', 'NetworkPolicy.networking.k8s.io is invalid: no') } } },
   async play() {

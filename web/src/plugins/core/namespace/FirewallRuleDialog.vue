@@ -37,7 +37,8 @@ interface Port {
 }
 const newPeer = (kind: PeerKind): Peer => ({ kind, cidr: '', except: '', namespace: '', podLabels: '', vm: '' })
 
-const vms = computed(() => inv.vms.filter((v) => v.metadata.namespace === props.namespace).map((v) => v.metadata.name))
+/** With the one it was opened for, which may be an instance nobody defined, or not be listed yet. */
+const vms = computed(() => [...new Set([...(props.vm ? [props.vm] : []), ...inv.vms.filter((v) => v.metadata.namespace === props.namespace).map((v) => v.metadata.name)])])
 
 const target = ref<string>(props.vm ?? '')
 const direction = ref<'in' | 'out'>('in')
