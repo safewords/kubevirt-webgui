@@ -4,6 +4,7 @@ import { NAMESPACE, usualObjects } from '@/test/fixtures/objects'
 import { nodePods } from '@/test/fixtures/nodes'
 import { calls, never, theCluster } from '@/test/gateway'
 import { panel } from '@/test/story'
+import { whereItIs } from '@/test/fixtures/route'
 import NodePods from './NodePods.vue'
 
 const meta = {
@@ -20,6 +21,8 @@ const row = (canvas: any, name: RegExp) => canvas.findByRole('row', { name }) as
 export const Default: Story = {
   async play({ canvas }) {
     await expect(within(await row(canvas, /virt-launcher-web-1/)).getByRole('link', { name: 'web-1' })).toHaveAttribute('href', `/n/vm/${NAMESPACE}/web-1`)
+    await userEvent.click(canvas.getByRole('link', { name: 'web-1' }))
+    await waitFor(() => expect(whereItIs()).toBe(`/n/vm/${NAMESPACE}/web-1`))
     for (const [pod, status, tone] of [
       ['importer', 'ImagePullBackOff', 'text-bad'],
       ['metrics', 'CrashLoopBackOff', 'text-bad'],

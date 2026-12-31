@@ -28,7 +28,7 @@ function ready(p: KObject) {
 }
 
 function restarts(p: KObject) {
-  return (p.status?.containerStatuses ?? []).reduce((sum: number, s: any) => sum + (s.restartCount ?? 0), 0)
+  return (p.status?.containerStatuses ?? []).reduce((sum: number, s: any) => sum + s.restartCount, 0)
 }
 
 function phase(p: KObject) {

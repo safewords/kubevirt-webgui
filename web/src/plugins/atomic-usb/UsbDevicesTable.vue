@@ -32,22 +32,15 @@ const columns = computed<Column<KObject>[]>(() => [
   { key: 'claim', label: 'Attached to', value: (d) => (d.status?.attachedTo ? holderOf(d.status.attachedTo) : '') },
 ])
 
-
-function claimFor(device: KObject): KObject | undefined {
-  const a = device.status?.attachedTo
-  if (!a) return undefined
-  return usb.claims.find((c) => c.metadata.namespace === a.namespace && c.metadata.name === a.claim)
-}
-
 function attach(device: KObject) {
   openDialog(AttachUsbDialog, { device })
 }
 
+/** Its claim, or what the device says about one that this person may not see. */
 function detach(device: KObject) {
-  const claim = claimFor(device)
-  const a = device.status?.attachedTo
-  if (claim) detachClaim(claim)
-  else if (a) detachClaim({ metadata: { name: a.claim, namespace: a.namespace, uid: a.claimUid }, spec: { vmName: a.vmName, external: { consumer: a.consumer } }, status: { deviceName: device.metadata.name } })
+  const a = device.status!.attachedTo
+  const claim = usb.claims.find((c) => c.metadata.namespace === a.namespace && c.metadata.name === a.claim)
+  detachClaim(claim ?? { metadata: { name: a.claim, namespace: a.namespace, uid: a.claimUid }, spec: { vmName: a.vmName, external: { consumer: a.consumer } }, status: { deviceName: device.metadata.name } })
 }
 </script>
 

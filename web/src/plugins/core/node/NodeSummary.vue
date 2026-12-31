@@ -17,11 +17,11 @@ const node = computed(() => props.ctx.object)
 
 const samples = ref<MetricSample[]>([])
 /** Why there is no usage to show: refused for good, or not there for now. */
-const refused = ref<RpcError | null>(null)
+const refused = ref<RpcError>()
 const missing = ref<string | null>(null)
 let sub: Subscription
 function measure() {
-  refused.value = null
+  refused.value = undefined
   sub = gateway.subscribe(
     'metrics.node',
     { name: props.ctx.name },
@@ -33,7 +33,7 @@ function measure() {
         if (!last || last.ts !== event.sample.ts) samples.value = [...samples.value.slice(-719), event.sample]
       }
     },
-    (error) => (refused.value = error ?? null),
+    (error) => (refused.value = error),
   )
 }
 measure()

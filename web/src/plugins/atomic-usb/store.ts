@@ -56,7 +56,7 @@ export const holderOf = ({ namespace, claim, vmName, consumer }: { namespace: st
 export const claimHolder = ({ metadata, spec }: KObject) => holderOf({ namespace: metadata.namespace!, claim: metadata.name, vmName: spec?.vmName, consumer: spec?.external?.consumer })
 
 /** A device with a serial of its own is known again wherever it is plugged in. */
-export const followable = (device: KObject | null) => !!device?.spec?.serial && String(device.spec.identity ?? '').startsWith('Serial')
+export const followable = (device: KObject | null) => !!device?.spec?.serial && !!device.spec.identity?.startsWith('Serial')
 
 const claims = (verb: string, namespace?: string) => can({ verb, group: 'atomicusb.safewords.io', resource: 'usbdeviceclaims', namespace }) !== false
 /** Attaching creates a claim, detaching deletes one. Not known yet counts as allowed. */

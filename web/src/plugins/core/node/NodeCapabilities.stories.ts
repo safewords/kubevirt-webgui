@@ -27,6 +27,7 @@ export const Default: Story = {
           status: { capacity: { 'hugepages-2Mi': '4Gi', 'nvidia.com/gpu': '2', 'example.com/dongle': '1', 'example.com/gone': '1' }, allocatable: { 'hugepages-2Mi': '4Gi', 'nvidia.com/gpu': '2', 'example.com/dongle': '1' } },
         })(),
         vmi('burst', { spec: { domain: { memory: null, resources: { requests: { cpu: '1500m', memory: '8Gi' } } } } }),
+        vmi('unspecified', { spec: { domain: { memory: null, resources: null } } }),
       ],
     },
   },

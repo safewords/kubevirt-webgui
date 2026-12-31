@@ -1,9 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { DAY, HOUR, ago } from '@/test/fixtures/objects'
+import { DAY, HOUR, NAMESPACE, ago } from '@/test/fixtures/objects'
 import { leasedOutside, usbClaim, usbGateway, usbObjects, usbReady } from '@/test/fixtures/usb'
 import { calls, never } from '@/test/gateway'
 import { panel } from '@/test/story'
+import { whereItIs } from '@/test/fixtures/route'
 import DatacenterUsb from './DatacenterUsb.vue'
 
 const meta = {
@@ -28,6 +29,8 @@ export const Default: Story = {
     await expect(count(canvas, 'Nodes with devices')).toHaveTextContent('3')
     await expect(count(canvas, 'Claims waiting')).toHaveTextContent('0')
     await expect(await claims(canvas).findByText('kestrel → heron')).toBeVisible()
+    await userEvent.click(claims(canvas).getByRole('link', { name: 'web-1' }))
+    await waitFor(() => expect(whereItIs()).toBe(`/n/vm/${NAMESPACE}/web-1/usb`))
     await userEvent.click(canvas.getByRole('button', { name: 'Attach device to VM' }))
     await expect(await screen.findByRole('dialog', { name: 'Attach USB device' })).toBeVisible()
   },
@@ -56,7 +59,7 @@ export const ClaimsWaiting: Story = {
         ...usbObjects(),
         usbClaim('scanner', 'database', { metadata: { creationTimestamp: ago(3 * HOUR) }, spec: { selector: { vendorId: '1209', productId: '0009', serial: null } }, status: { phase: 'Pending', message: 'no free UsbDevice matches the selector' } }),
         usbClaim('meter', 'database', { metadata: { creationTimestamp: ago(12 * DAY) }, status: { phase: 'DeviceUnavailable', deviceName: 'usb-1209-0005-7788', sourceNode: 'plover', message: 'device usb-1209-0005-7788 is Lost (last seen on plover)' } }),
-        usbClaim('fresh', 'database', { metadata: { creationTimestamp: ago(40_000) } }),
+        usbClaim('fresh', '', { metadata: { creationTimestamp: ago(40_000) }, spec: { vmName: null, selector: null } }),
       ],
     },
   },
@@ -67,6 +70,10 @@ export const ClaimsWaiting: Story = {
     const names = () => claims(canvas).getAllByRole('row').slice(1).map((r: HTMLElement) => (r as HTMLTableRowElement).cells[0].textContent)
     await userEvent.click(canvas.getByRole('button', { name: 'Age' }))
     await expect(names()).toEqual(['virtual-machines/fresh', 'virtual-machines/scanner', 'virtual-machines/web-1-radio', 'virtual-machines/meter'])
+    // One that asks for nothing, for nobody.
+    const fresh = within(await canvas.findByRole('row', { name: /^virtual-machines\/fresh — Pending/ }))
+    await userEvent.click(fresh.getByRole('button', { name: 'Detach' }))
+    await expect(await screen.findByText(/Detach fresh from virtual-machines\/fresh\?/)).toBeVisible()
   },
 }
 

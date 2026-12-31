@@ -28,14 +28,6 @@ export const Default: Story = {
   },
 }
 
-/** Before the server has said whose events this person may list. */
-export const PermissionsUnknown: Story = {
-  parameters: { app: { gateway: { 'access.review': never } } },
-  async play({ canvas }) {
-    await expect(await canvas.findByText('Loading…')).toBeVisible()
-  },
-}
-
 /** Without the right to list everywhere, the namespaces they can reach are read one by one. */
 export const OwnNamespacesOnly: Story = {
   parameters: { app: { gateway: { 'access.review': ({ params }: any) => params.checks.map((c: any) => ({ allowed: c.resource !== 'events' || !!c.namespace })) } } },
@@ -74,3 +66,11 @@ export const Empty: Story = {
 }
 
 export const Phone: Story = { globals: { viewport: { value: 'phone320' } } }
+
+/** Before the server has said whose events this person may list. */
+export const PermissionsUnknown: Story = {
+  parameters: { app: { gateway: { 'access.review': never } } },
+  async play({ canvas }) {
+    await expect(await canvas.findByText('Loading…')).toBeVisible()
+  },
+}

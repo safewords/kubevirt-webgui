@@ -199,6 +199,16 @@ export const LastTaint: Story = {
   },
 }
 
+/** Nothing on it at all, and the first taint makes the list. */
+export const Bare: Story = {
+  parameters: { app: { objects: with_({ metadata: { labels: null }, spec: { taints: null } }) } },
+  async play({ canvas }) {
+    await userEvent.type(await ready(canvas, 'Key of the new taint'), 'dedicated{Enter}')
+    await expect(await canvas.findByText('No labels to show')).toBeVisible()
+    await waitFor(() => expect(taints()).toEqual([{ key: 'dedicated', effect: 'NoSchedule' }]))
+  },
+}
+
 export const NotAllowed: Story = {
   parameters: { app: { denied: ['patch nodes'] } },
   async play({ canvas }) {

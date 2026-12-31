@@ -152,7 +152,7 @@ export const Empty: Story = {
   args: { on: { kind: 'node', name: 'plover' } },
   async play({ canvas }) {
     await expect(await canvas.findByText('No guests are running on this node')).toBeVisible()
-    theCluster().add(vmi('newcomer', { metadata: { creationTimestamp: undefined }, status: { nodeName: 'plover', conditions: [] } }))
+    theCluster().add(vmi('newcomer', { metadata: { creationTimestamp: null }, status: { nodeName: 'plover', conditions: [] } }))
     const newcomer = await row(canvas, /newcomer/)
     await expect(within(newcomer).getByText('no')).toBeVisible()
   },

@@ -3,6 +3,8 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { NAMESPACE } from '@/test/fixtures/objects'
 import { usbDevice, usbGateway, usbObjects } from '@/test/fixtures/usb'
 import { calls } from '@/test/gateway'
+import { whereItIs } from '@/test/fixtures/route'
+import { useUsb } from './store'
 import UsbDevicesTable from './UsbDevicesTable.vue'
 
 const devices = usbObjects().filter((o) => o.kind === 'UsbDevice')
@@ -32,6 +34,10 @@ export const Detach: Story = {
   async play({ canvas }) {
     const radio = await row(canvas, /Serial radio/)
     await expect(within(radio).getByRole('link', { name: `${NAMESPACE}/web-1` })).toHaveAttribute('href', `/n/vm/${NAMESPACE}/web-1/usb`)
+    await userEvent.click(within(radio).getByRole('link'))
+    await waitFor(() => expect(whereItIs()).toBe(`/n/vm/${NAMESPACE}/web-1/usb`))
+    await expect(radio).not.toHaveClass('selected')
+    await waitFor(() => expect(useUsb().claims).toHaveLength(1))
     await userEvent.click(within(radio).getByRole('button', { name: 'Detach' }))
     await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Detach' }))
     await waitFor(() => expect(calls('usb.detach')).toEqual([{ namespace: NAMESPACE, claim: 'web-1-radio' }]))
