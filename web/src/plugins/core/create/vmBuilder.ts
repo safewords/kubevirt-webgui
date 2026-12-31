@@ -9,6 +9,7 @@ import type { KObject } from '@/api/types'
 import { TAG_PREFIX, DESCRIPTION_ANNOTATION } from '@/util/kubevirt'
 import { dataVolumeSpec, gib, registryUrl, type DiskSource } from './helpers'
 import { hostnameKeys } from '@/plugins/core/vm/cloudinit'
+import { cdromBus } from '@/plugins/core/vm/spec'
 
 export type BootSource = 'iso' | 'url' | 'clone' | 'container' | 'blank'
 export type OsType = 'linux' | 'windows' | 'other'
@@ -72,6 +73,16 @@ export interface VmModel {
   ciUserData: string
 }
 
+/** What a machine starts with on each architecture. On arm64 KubeVirt takes no other CPU than the host's, and boots by UEFI only. */
+export type Architecture = 'amd64' | 'arm64'
+export const PLATFORM = {
+  amd64: { machine: 'q35', firmware: 'bios', cpuModel: 'host-model' },
+  arm64: { machine: 'virt', firmware: 'uefi', cpuModel: 'host-passthrough' },
+} as const satisfies Record<Architecture, Partial<VmModel>>
+
+/** The architecture a machine type belongs to. */
+const architectureOf = (machine: string): Architecture => (machine.startsWith('virt') ? 'arm64' : 'amd64')
+
 export function defaultModel(namespace: string): VmModel {
   return {
     name: '',
@@ -85,8 +96,7 @@ export function defaultModel(namespace: string): VmModel {
     url: '',
     clone: null,
     containerImage: 'quay.io/containerdisks/fedora:latest',
-    machine: 'q35',
-    firmware: 'bios',
+    ...PLATFORM.amd64,
     secureBoot: false,
     tpm: false,
     graphics: true,
@@ -98,7 +108,6 @@ export function defaultModel(namespace: string): VmModel {
     sockets: 1,
     cores: 2,
     threads: 1,
-    cpuModel: 'host-model',
     memoryMib: 2048,
     memoryRequestMib: null,
     network: 'masquerade',
@@ -124,7 +133,7 @@ export const CONTAINER_DISKS = [
   { label: 'CentOS Stream 10', image: 'quay.io/containerdisks/centos-stream:10', user: 'cloud-user' },
   { label: 'Debian 12', image: 'quay.io/containerdisks/debian:12', user: 'debian' },
   { label: 'openSUSE Tumbleweed', image: 'quay.io/containerdisks/opensuse-tumbleweed:1.0.0', user: 'opensuse' },
-  { label: 'CirrOS (tiny test image)', image: 'quay.io/kubevirt/cirros-container-disk-demo:latest', user: 'cirros' },
+  { label: 'CirrOS (tiny test image)', image: 'quay.io/kubevirt/cirros-container-disk-demo:v1.10.0', user: 'cirros' },
 ]
 
 /** What the wizard produces: objects to create first, then the VM. */
@@ -180,6 +189,7 @@ function diskSource(m: VmModel): DiskSource | null {
 
 /** Build the VM (and any secret it needs) from the wizard's model. */
 export function buildVm(m: VmModel): BuiltVm {
+  const architecture = architectureOf(m.machine)
   const windows = m.osType === 'windows'
   const labels: Record<string, string> = {}
   for (const tag of m.tags) labels[`${TAG_PREFIX}${tag}`] = 'true'
@@ -205,7 +215,7 @@ export function buildVm(m: VmModel): BuiltVm {
     dataVolumeTemplates.push(
       template(cdrom, dataVolumeSpec({ name: cdrom, sizeGib: Math.max(1, m.iso.sizeGib), storageClass: m.disks[0]?.storageClass, source: { type: 'pvc', namespace: m.iso.namespace, name: m.iso.name } })),
     )
-    disks.push({ name: 'cdrom', cdrom: { bus: 'sata', readonly: true }, bootOrder: bootOrder++ })
+    disks.push({ name: 'cdrom', cdrom: { bus: cdromBus({ architecture }), readonly: true }, bootOrder: bootOrder++ })
     volumes.push({ name: 'cdrom', dataVolume: { name: cdrom } })
   }
 
@@ -296,6 +306,8 @@ export function buildVm(m: VmModel): BuiltVm {
     template: {
       metadata: { labels: { 'kubevirt.io/vm': m.name, ...labels }, annotations: {} },
       spec: {
+        // KubeVirt otherwise takes the architecture its own control plane runs on.
+        ...(architecture === 'arm64' ? { architecture } : {}),
         domain,
         networks,
         volumes,

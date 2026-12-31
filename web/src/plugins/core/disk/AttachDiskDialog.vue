@@ -14,6 +14,7 @@ import { k8s } from '@/api/k8s'
 import { useInventory } from '@/plugins/core/inventory'
 import { isDnsLabel, toDnsLabel } from '@/util/format'
 import { openTaskLog, toast } from '@/services/dialogs'
+import { cdromBus } from '@/plugins/core/vm/spec'
 import { vmsUsing } from './helpers'
 
 const props = defineProps<{ pvc: KObject; dataVolume?: KObject | null; vm?: string }>()
@@ -66,7 +67,7 @@ async function save() {
       const volumes = [...(spec.volumes ?? [])]
       const disks = [...(spec.domain?.devices?.disks ?? [])]
       volumes.push(props.dataVolume ? { name: volume.value, dataVolume: { name: props.pvc.metadata.name } } : { name: volume.value, persistentVolumeClaim: { claimName: props.pvc.metadata.name } })
-      disks.push(cdrom.value ? { name: volume.value, cdrom: { bus: bus.value === 'virtio' ? 'sata' : bus.value } } : { name: volume.value, disk: { bus: bus.value } })
+      disks.push(cdrom.value ? { name: volume.value, cdrom: { bus: bus.value === 'virtio' ? cdromBus(spec) : bus.value } } : { name: volume.value, disk: { bus: bus.value } })
       await k8s.patch(
         { apiVersion: 'kubevirt.io/v1', resource: 'virtualmachines', namespace, name: vm.value.metadata.name },
         {

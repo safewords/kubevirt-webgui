@@ -91,7 +91,7 @@ export function hardwareRows(spec: any, vmi: KObject | null, lookups: Lookups, f
     kind: 'firmware',
     icon: faGear,
     label: 'BIOS',
-    value: efi ? `OVMF (UEFI)${efi.secureBoot === false ? '' : ', secure boot'}${efi.persistent ? ', persistent variables' : ''}` : 'SeaBIOS',
+    value: efi ? `OVMF (UEFI)${efi.secureBoot === false ? '' : ', secure boot'}${efi.persistent ? ', persistent variables' : ''}` : spec?.architecture === 'arm64' ? 'UEFI' : 'SeaBIOS',
     editable: true,
     removable: false,
   })

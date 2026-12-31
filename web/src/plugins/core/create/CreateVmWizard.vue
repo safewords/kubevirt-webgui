@@ -31,7 +31,7 @@ import { useDiscard } from './discard'
 import { useSteps, type Problem } from './steps'
 import { dataSourceGib, exactGibFor, formatHint, imageGib, isArchive, pvcGib, useDataSources, useImageProbe, useImages } from './helpers'
 import { useCpuModels } from './cpuModels'
-import { CONTAINER_DISKS, buildVm, defaultModel, diskLabel, toYaml, type BootSource, type DiskModel, type VmModel } from './vmBuilder'
+import { CONTAINER_DISKS, PLATFORM, buildVm, defaultModel, diskLabel, toYaml, type BootSource, type DiskModel, type VmModel } from './vmBuilder'
 
 export interface WizardPreset {
   namespace?: string
@@ -92,6 +92,17 @@ const selectedInstancetype = computed(() => instancetypeList.value.find((i) => i
 const clonablePvcs = computed(() => inv.pvcs.filter((p) => p.status?.phase === 'Bound'))
 
 // --- choices that imply others -----------------------------------------------------------
+
+// The machine the nodes can run, but for what the person chose already.
+watch(
+  cpuModels.architecture,
+  (now, before = 'amd64') => {
+    for (const key of ['machine', 'firmware', 'cpuModel'] as const) {
+      if (model[key] === PLATFORM[before][key]) Object.assign(model, { [key]: PLATFORM[now][key] })
+    }
+  },
+  { immediate: true },
+)
 
 const usualBus = () => (model.osType === 'windows' ? 'sata' : 'virtio')
 const emptyDisk = (size: number): DiskModel => ({ size, storageClass: model.disks[0]?.storageClass ?? null, bus: usualBus(), cache: '', accessMode: null, volumeMode: null })
@@ -451,6 +462,7 @@ const summary = computed(() => {
         <select v-bind="field" v-model="model.machine" class="input">
           <option value="q35">q35 (PCIe, recommended)</option>
           <option value="pc-q35-rhel9.6.0">pc-q35-rhel9.6.0 (pinned)</option>
+          <option value="virt">virt (arm64)</option>
         </select>
       </FormRow>
       <FormRow v-slot="field" label="Firmware">

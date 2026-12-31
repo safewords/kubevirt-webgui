@@ -37,6 +37,8 @@ export function useCpuModels() {
 
   /** Host CPU model per node, e.g. { heron: 'EPYC-Rome' }. */
   const hostModels = computed(() => Object.fromEntries(nodes.value.map((n) => [n.metadata.name, labelled(n, HOST_MODEL)[0] ?? 'unknown'])))
+  /** arm64 when nothing else can run VMs; unknown nodes count as amd64, as nearly all are. */
+  const architecture = computed(() => (nodes.value.length && nodes.value.every((n) => n.metadata.labels!['kubernetes.io/arch'] === 'arm64') ? 'arm64' : 'amd64'))
   const mixed = computed(() => new Set(Object.values(hostModels.value)).size > 1)
 
   /** Named models every VM-capable node supports, most capable first. */
@@ -70,5 +72,5 @@ export function useCpuModels() {
       : `No node can run the CPU model ${model}`
   }
 
-  return { hostModels, mixed, common, runnableOn, unrunnable }
+  return { architecture, hostModels, mixed, common, runnableOn, unrunnable }
 }

@@ -63,3 +63,10 @@ it('has nothing to say before it knows a node', async () => {
   expect(common.value).toEqual([])
   expect(unrunnable('EPYC')).toBeNull()
 })
+
+it('takes a cluster for arm64 only when nothing else can run VMs', async () => {
+  const arm = (name: string) => machine(name, null, [], { metadata: { labels: { 'kubernetes.io/arch': 'arm64' } } })
+  expect((await on(arm('heron'), arm('kestrel'))).architecture.value).toBe('arm64')
+  expect((await on(arm('heron'), node('plover'))).architecture.value).toBe('amd64')
+  expect((await on()).architecture.value).toBe('amd64')
+})

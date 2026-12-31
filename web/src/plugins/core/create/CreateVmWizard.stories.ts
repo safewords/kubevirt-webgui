@@ -511,6 +511,40 @@ export const MixedCpusWithoutACommonModel: Story = {
   },
 }
 
+const arm = (name: string) => {
+  const made = node(name)
+  made.metadata.labels = { 'kubevirt.io/schedulable': 'true', 'kubernetes.io/arch': 'arm64' }
+  return made
+}
+/** Nodes that are all arm64: another machine, UEFI, and the host's own CPU. */
+export const Arm64: Story = {
+  parameters: { app: { objects: () => [arm('heron'), arm('kestrel')] } },
+  async play() {
+    await fill('Name', 'gull')
+    await go('System')
+    await waitFor(() => expect(field('Machine')).toHaveValue('virt'))
+    await expect(field('Firmware')).toHaveValue('uefi')
+    await go('CPU')
+    await expect(field('Type')).toHaveValue('host-passthrough')
+    await go('Confirm')
+    await press('Finish')
+    const { vm } = await created()
+    await expect(vm.spec.template.spec).toMatchObject({ architecture: 'arm64', domain: { machine: { type: 'virt' }, cpu: { model: 'host-passthrough' } } })
+  },
+}
+
+/** The nodes are known only later: what was chosen by then stays. */
+export const Arm64Later: Story = {
+  parameters: { app: { objects: () => [] } },
+  async play() {
+    await go('System')
+    await choose('Machine', 'pc-q35-rhel9.6.0')
+    theCluster().add(arm('heron'))
+    await waitFor(() => expect(field('Firmware')).toHaveValue('uefi'))
+    await expect(field('Machine')).toHaveValue('pc-q35-rhel9.6.0')
+  },
+}
+
 export const Memory: Story = {
   async play() {
     await go('Memory')

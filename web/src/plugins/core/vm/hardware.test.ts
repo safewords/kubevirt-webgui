@@ -216,6 +216,10 @@ describe('the table', () => {
     expect(values({}, null, { typed: true }).memory.editable).toBe(false)
   })
 
+  it('knows that arm64 boots by UEFI without being asked', () => {
+    expect(value({ architecture: 'arm64' }, 'firmware')).toBe('UEFI')
+  })
+
   it('tells what the guest sees from what is reserved', () => {
     expect(value({ domain: { memory: { guest: '4Gi', hugepages: { pageSize: '2Mi' } }, resources: { requests: { memory: '2Gi' } } } }, 'memory')).toBe('4.0 GiB (request 2Gi) · hugepages 2Mi')
     expect(value({ domain: { memory: { guest: '4Gi' }, resources: { requests: { memory: '4Gi' } } } }, 'memory')).toBe('4.0 GiB')

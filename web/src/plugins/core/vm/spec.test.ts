@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { copy, diskBus, diskType, interfaceBinding, joinedName, networkLabel, nextName, validCpu, validName, validSize, validWhole, volumeInfo } from './spec'
+import { cdromBus, copy, diskBus, diskType, interfaceBinding, joinedName, networkLabel, nextName, validCpu, validName, validSize, validWhole, volumeInfo } from './spec'
 
 describe('volumeInfo', () => {
   it.each([
@@ -30,6 +30,10 @@ it('knows a disk by its kind, and the bus each kind gets when none is set', () =
     ['disk', 'scsi'],
     ['disk', 'virtio'],
   ])
+})
+
+it('puts a new CD/DVD drive where the machine has a bus for it', () => {
+  expect([{ architecture: 'arm64' }, { architecture: 'amd64' }, undefined].map(cdromBus)).toEqual(['scsi', 'sata', 'sata'])
 })
 
 it('names how an interface is bound, and what it joins', () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { loadAll } from 'js-yaml'
-import { buildVm, cloudInitUserData, defaultModel, diskLabel, toYaml, type DiskModel, type VmModel } from './vmBuilder'
+import { PLATFORM, buildVm, cloudInitUserData, defaultModel, diskLabel, toYaml, type DiskModel, type VmModel } from './vmBuilder'
 
 const disk = (extra: Partial<DiskModel> = {}): DiskModel => ({ size: 20, storageClass: null, bus: 'virtio', cache: '', accessMode: null, volumeMode: null, ...extra })
 const model = (extra: Partial<VmModel> = {}): VmModel => ({ ...defaultModel('virtual-machines'), name: 'web-9', disks: [], ...extra })
@@ -41,6 +41,19 @@ describe('names', () => {
     expect(vm.metadata.labels).toEqual({ 'tags.kubevirt-webgui/web': 'true', 'tags.kubevirt-webgui/production': 'true' })
     expect(vm.spec!.template.metadata.labels).toEqual({ 'kubevirt.io/vm': 'web-9', ...vm.metadata.labels })
     expect(vm.metadata.annotations).toEqual({ 'kubevirt-webgui/description': 'Serves "the site".\nTwo lines.' })
+  })
+})
+
+describe('architecture', () => {
+  it('is named for an arm64 machine, whose CD/DVD drive is on SCSI', () => {
+    const { spec, domain, disks } = build({ ...PLATFORM.arm64, source: 'iso', iso: { namespace: 'lab', name: 'installer', sizeGib: 1 } })
+    expect(spec.architecture).toBe('arm64')
+    expect(domain).toMatchObject({ machine: { type: 'virt' }, cpu: { model: 'host-passthrough' }, firmware: { bootloader: { efi: { secureBoot: false } } } })
+    expect(disks[0]).toEqual({ name: 'cdrom', cdrom: { bus: 'scsi', readonly: true }, bootOrder: 1 })
+  })
+
+  it('is left to KubeVirt for any other', () => {
+    expect(build().spec).not.toHaveProperty('architecture')
   })
 })
 

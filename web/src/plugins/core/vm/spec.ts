@@ -50,6 +50,11 @@ export function diskType(disk: any): DiskType {
   return 'disk'
 }
 
+/** The bus for a new CD/DVD drive: arm64 machines have no SATA. */
+export function cdromBus(spec: any): 'sata' | 'scsi' {
+  return spec?.architecture === 'arm64' ? 'scsi' : 'sata'
+}
+
 export function diskBus(disk: any): string {
   return disk?.[diskType(disk)]?.bus ?? (diskType(disk) === 'cdrom' ? 'sata' : 'virtio')
 }

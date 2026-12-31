@@ -21,7 +21,7 @@ import { useInventory } from '@/plugins/core/inventory'
 import { openTaskLog } from '@/services/dialogs'
 import { bytes, quantity } from '@/util/format'
 import { useSaving } from './saving'
-import { bootPlaceTaken, copy, disksOf, joinedName, nextName, validName, validSize, validWhole, volumeInfo, volumesOf } from './spec'
+import { bootPlaceTaken, cdromBus, copy, disksOf, joinedName, nextName, validName, validSize, validWhole, volumeInfo, volumesOf } from './spec'
 import { updateVm } from './update'
 
 const props = defineProps<{ ctx: ObjectContext; cdrom?: boolean }>()
@@ -45,7 +45,7 @@ const form = reactive({
   size: '20Gi',
   storageClass: '',
   claim: '',
-  bus: props.cdrom ? 'sata' : 'virtio',
+  bus: props.cdrom ? cdromBus(spec.value) : 'virtio',
   bootOrder: '' as number | '',
   hotplug: running.value && !props.cdrom,
 })
