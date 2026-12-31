@@ -47,6 +47,16 @@ export const Default: Story = {
   },
 }
 
+/** Advertised and at zero is not available; a thousand slots, written 1k, are. */
+export const DevicesByNumber: Story = {
+  parameters: { app: { objects: with_({ metadata: { labels: { 'cpu-timer.node.kubevirt.io/tsc-frequency': '2000000000' } }, status: { allocatable: { 'devices.kubevirt.io/kvm': '0', 'devices.kubevirt.io/sev': '1k' } } }) } },
+  async play({ canvas }) {
+    await waitFor(() => expect(dd(canvas, 'KVM')).toHaveTextContent('not advertised'))
+    await expect(dd(canvas, 'AMD SEV')).toHaveTextContent('1000 slots')
+    await expect(dd(canvas, 'TSC frequency')).toHaveTextContent('2.000 GHz')
+  },
+}
+
 /** virt-handler looked at it and said no. */
 export const CannotRunVms: Story = {
   parameters: { app: { objects: with_({ metadata: { labels: { 'kubevirt.io/schedulable': 'false' } } }) } },

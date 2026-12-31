@@ -109,7 +109,7 @@ const kubevirtFlags = computed(() =>
 )
 const heartbeat = computed(() => node.value?.metadata.annotations?.['kubevirt.io/heartbeat'])
 const tsc = computed(() => labels.value['cpu-timer.node.kubevirt.io/tsc-frequency'])
-const sev = computed(() => node.value?.status?.allocatable?.['devices.kubevirt.io/sev'])
+const sev = computed(() => quantity(node.value?.status?.allocatable?.['devices.kubevirt.io/sev']))
 </script>
 
 <template>
@@ -149,7 +149,7 @@ const sev = computed(() => node.value?.status?.allocatable?.['devices.kubevirt.i
           <dt>Handler heartbeat</dt>
           <dd>{{ dateTime(heartbeat) }}</dd>
           <dt>KVM</dt>
-          <dd>{{ node?.status?.allocatable?.['devices.kubevirt.io/kvm'] ? 'available' : 'not advertised' }}</dd>
+          <dd>{{ quantity(node?.status?.allocatable?.['devices.kubevirt.io/kvm']) > 0 ? 'available' : 'not advertised' }}</dd>
           <dt>Host-model CPU</dt>
           <dd>{{ members('host-model-cpu.node.kubevirt.io/').map((m) => m.name).join(', ') || '—' }}</dd>
           <dt>CPU vendor</dt>
@@ -157,7 +157,7 @@ const sev = computed(() => node.value?.status?.allocatable?.['devices.kubevirt.i
           <dt>TSC frequency</dt>
           <dd>{{ tsc ? `${(Number(tsc) / 1e9).toFixed(3)} GHz${labels['cpu-timer.node.kubevirt.io/tsc-scalable'] === 'true' ? ' (scalable)' : ''}` : '—' }}</dd>
           <dt>AMD SEV</dt>
-          <dd>{{ sev && Number(sev) > 0 ? `${sev} slots` : 'not available' }}</dd>
+          <dd>{{ sev > 0 ? `${sev} slots` : 'not available' }}</dd>
           <template v-for="flag in kubevirtFlags" :key="flag.name">
             <dt class="mono text-xs">{{ flag.name }}</dt>
             <dd class="mono">{{ flag.value }}</dd>
