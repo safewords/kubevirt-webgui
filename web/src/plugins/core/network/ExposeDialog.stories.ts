@@ -106,6 +106,23 @@ export const NodePortOutsideTheUsual: Story = {
   },
 }
 
+/** Ports without a name get one of their own, and the same port twice is said before the server refuses it. */
+export const SeveralPorts: Story = {
+  async play() {
+    const form = await open()
+    await set(port(form, 1).getByLabelText('Name'), 'port-0')
+    for (const [n, number] of [[2, '8001'], [3, '8001']] as const) {
+      await userEvent.click(form.getByRole('button', { name: 'Add port' }))
+      await set(port(form, n).getByLabelText('Port'), number)
+    }
+    await expect(form.getByText('port 8001/TCP is there twice')).toBeVisible()
+    await expect(create(form)).toBeDisabled()
+    await userEvent.selectOptions(port(form, 3).getByLabelText('Protocol'), 'UDP')
+    await userEvent.click(create(form))
+    await expect((await made()).spec!.ports.map((p: any) => [p.name, p.port, p.protocol])).toEqual([['port-0', 22, 'TCP'], ['port-1', 8001, 'TCP'], ['port-2', 8001, 'UDP']])
+  },
+}
+
 export const Refused: Story = {
   parameters: { app: { gateway: { 'resource.create': fail(409, 'AlreadyExists', 'services "web-1-ssh" already exists') } } },
   async play() {

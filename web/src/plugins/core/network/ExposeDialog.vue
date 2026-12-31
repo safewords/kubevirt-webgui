@@ -47,7 +47,17 @@ function preset(p: (typeof PRESETS)[number]) {
   if (ports.length === 1) name.value = toDnsLabel(`${props.vm}-${p.name}`)
 }
 
-const portNames = computed(() => ports.map((p, i) => p.name || `port-${i}`))
+/** A Service with several ports needs a name for each: a free one where none was given. */
+const portNames = computed(() => {
+  const taken = new Set(ports.map((p) => p.name))
+  return ports.map((p) => {
+    if (p.name) return p.name
+    let i = 0
+    while (taken.has(`port-${i}`)) i++
+    taken.add(`port-${i}`)
+    return `port-${i}`
+  })
+})
 
 const service = computed(() => ({
   apiVersion: 'v1',
@@ -77,12 +87,16 @@ const problems = computed(() => {
   if (!isDnsLabel(name.value)) list.push('the name takes lowercase letters, digits and dashes, up to 63 characters')
   if (!ports.length) list.push('add at least one port')
   const names = new Set<string>()
+  const numbers = new Set<string>()
   for (const p of ports) {
     if (!isPort(p.port) || !isPort(p.targetPort)) list.push('ports must be whole numbers from 1 to 65535')
     if (type.value !== 'ClusterIP' && p.nodePort && !isPort(p.nodePort)) list.push('node ports must be whole numbers from 1 to 65535')
     if (p.name && !isDnsLabel(p.name)) list.push(`the port name “${p.name}” takes lowercase letters, digits and dashes`)
-    if (names.has(p.name)) list.push('port names must be unique')
+    if (p.name && names.has(p.name)) list.push('port names must be unique')
     names.add(p.name)
+    const number = `${p.port}/${p.protocol}`
+    if (numbers.has(number)) list.push(`port ${number} is there twice`)
+    numbers.add(number)
   }
   return [...new Set(list)]
 })
@@ -126,7 +140,7 @@ async function save() {
           <div class="mb-1 flex flex-wrap items-center gap-1">
             <span class="label mr-2 mb-0">Ports</span>
             <button v-for="p in PRESETS" :key="p.name" type="button" class="btn btn-sm btn-ghost" @click="preset(p)">{{ p.label }}</button>
-            <button type="button" class="btn btn-sm btn-ghost ml-auto" @click="ports.push(newPort(`port-${ports.length}`, 8080))"><Fa :icon="faPlus" /> Add port</button>
+            <button type="button" class="btn btn-sm btn-ghost ml-auto" @click="ports.push(newPort('', 8080))"><Fa :icon="faPlus" /> Add port</button>
           </div>
           <div v-for="(p, i) in ports" :key="i" role="group" :aria-label="`Port ${i + 1}`" class="mb-3 grid grid-cols-2 items-end gap-2 sm:mb-1 sm:grid-cols-[minmax(0,1fr)_80px_80px_80px_90px_auto]">
             <label><span class="text-xs text-fg-muted" :class="{ 'sm:sr-only': i }">Name</span><input v-model="p.name" class="input mono" :placeholder="portNames[i]" /></label>
