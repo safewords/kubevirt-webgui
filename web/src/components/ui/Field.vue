@@ -16,7 +16,8 @@ const id = useId()
 <template>
   <div>
     <label class="label" :for="id">{{ label }}<span v-if="required" class="text-accent" aria-hidden="true">*</span></label>
-    <slot :id="id" :aria-describedby="error || hint ? `${id}-note` : undefined" :aria-invalid="error ? true : undefined" :aria-required="required || undefined" />
+    <!-- As one object: written out one by one, Vue turns their names into camelCase, which is no attribute. -->
+    <slot v-bind="{ id, 'aria-describedby': error || hint ? `${id}-note` : undefined, 'aria-invalid': error ? true : undefined, 'aria-required': required || undefined }" />
     <p v-if="error" :id="`${id}-note`" class="mt-1 text-xs break-words text-bad">{{ error }}</p>
     <p v-else-if="hint" :id="`${id}-note`" class="mt-1 text-xs text-fg-subtle">{{ hint }}</p>
   </div>
