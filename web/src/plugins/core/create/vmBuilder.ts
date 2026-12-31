@@ -173,11 +173,8 @@ function diskSource(m: VmModel): DiskSource | null {
       return { type: 'http', url: m.url }
     case 'clone':
       return m.clone ? { type: m.clone.kind === 'datasource' ? 'datasource' : 'pvc', namespace: m.clone.namespace, name: m.clone.name } : null
-    case 'iso':
-    case 'blank':
-      return { type: 'blank' }
     default:
-      return null
+      return { type: 'blank' }
   }
 }
 
@@ -196,7 +193,7 @@ export function buildVm(m: VmModel): BuiltVm {
   let bootOrder = 1
 
   const template = (name: string, spec: Record<string, any>) => ({ metadata: { name }, spec })
-  const diskEntry = (name: string, d: DiskModel, extra: Record<string, any> = {}) => {
+  const diskEntry = (name: string, d: DiskModel, extra: Record<string, any>) => {
     const entry: Record<string, any> = { name, disk: { bus: d.bus }, ...extra }
     if (d.cache) entry.cache = d.cache
     return entry

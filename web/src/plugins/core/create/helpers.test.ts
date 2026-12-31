@@ -6,7 +6,7 @@ import { discoveryWithout } from '@/test/fixtures/discovery'
 import { dataSource, GIB, image, probed, storageProfile } from '@/test/fixtures/disks'
 import { dataVolume as storedDataVolume, pvc, storageClass, usualObjects } from '@/test/fixtures/objects'
 import {
-  claimGibFor, dataVolume, dataVolumeSpec, exactGibFor, formatHint, gib, imageGib, imageNamespace, nameFromUrl, progressOf, pvcGib, registryUrl,
+  claimGibFor, dataSourceGib, dataVolume, dataVolumeSpec, exactGibFor, formatHint, gib, imageGib, imageNamespace, isArchive, nameFromUrl, progressOf, pvcGib, registryUrl,
   useDataSources, useImageProbe, useImages, useStorageClasses, useStorageProfiles, type DiskSource,
 } from './helpers'
 
@@ -26,6 +26,15 @@ describe('sizes', () => {
   it('leaves room for an image file, and none when the size is exact', () => {
     expect([claimGibFor(1), claimGibFor(GIB), claimGibFor(10 * GIB)]).toEqual([1, 2, 11])
     expect([exactGibFor(1), exactGibFor(GIB), exactGibFor(GIB + 1)]).toEqual([1, 1, 2])
+  })
+  it('reads what a golden image needs from the claim behind it', async () => {
+    await startApp({ objects: () => [pvc('fedora-current', { status: { capacity: { storage: '25Gi' } } }, 'images')] })
+    await vi.waitFor(() => expect(dataSourceGib(dataSource('fedora'))).toBe(25))
+    expect(dataSourceGib(dataSource('fedora', { pvc: { name: 'fedora-current' } }))).toBe(25)
+    expect([dataSourceGib(dataSource('fedora', { snapshot: { name: 'x', namespace: 'images' } })), dataSourceGib(undefined)]).toEqual([0, 0])
+  })
+  it('knows an archive by its name', () => {
+    expect(['https://images.example.com/a.OVA?v=2', 'a.ova.gz', 'nova.qcow2', 'https://images.example.com/x.ova/disk.vmdk'].map(isArchive)).toEqual([true, true, false, false])
   })
   it('reads a claim: what it got, else what it asked for', () => {
     expect(pvcGib(pvc('a', { status: { capacity: { storage: '1500Mi' } } }))).toBe(2)
@@ -214,6 +223,18 @@ describe('reading an image before it is downloaded', () => {
     answers[0]({ format: 'iso', fileSize: 1, virtualSize: 1 })
     await vi.advanceTimersByTimeAsync(50)
     expect(probe.value).toBeNull()
+  })
+
+  it('never puts the failure of one address on another', async () => {
+    let refuse = (_: unknown) => {}
+    const { url, failure } = await start({ 'datavolume.probe': () => new Promise((_, reject) => (refuse = reject)) })
+    url.value = 'https://images.example.com/first.iso'
+    await vi.advanceTimersByTimeAsync(650)
+    url.value = ''
+    await nextTick()
+    refuse({ status: 404, code: 'NotFound', message: 'gone' })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(failure.value).toBeNull()
   })
 
   it('asks nothing once the form is gone', async () => {

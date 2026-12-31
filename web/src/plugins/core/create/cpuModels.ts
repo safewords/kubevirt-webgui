@@ -11,8 +11,9 @@ import { nodeReady } from '@/util/kubevirt'
 const HOST_MODEL = 'host-model-cpu.node.kubevirt.io/'
 const MODEL = 'cpu-model.node.kubevirt.io/'
 
+/** For a node KubeVirt can use, which has labels saying so. */
 function labelled(node: KObject, prefix: string): string[] {
-  return Object.entries(node.metadata.labels ?? {})
+  return Object.entries(node.metadata.labels!)
     .filter(([key, value]) => key.startsWith(prefix) && value === 'true')
     .map(([key]) => key.slice(prefix.length))
 }

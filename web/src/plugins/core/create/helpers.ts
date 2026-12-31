@@ -152,6 +152,15 @@ export function pvcGib(pvc: KObject | null | undefined): number {
   return q ? Math.max(1, Math.ceil(q / GIB)) : 0
 }
 
+/** The disk a golden image needs, or 0 when it points at something without a claim here. */
+export function dataSourceGib(source: KObject | undefined): number {
+  const pvc = source?.spec?.source?.pvc
+  return pvcGib(useInventory().pvcs.find((p) => p.metadata.name === pvc?.name && p.metadata.namespace === (pvc?.namespace ?? source?.metadata.namespace)))
+}
+
+/** An archive with a disk in it, which CDI does not open. */
+export const isArchive = (file: string) => /\.ova(\.(xz|gz))?$/i.test(file.split(/[?#]/)[0])
+
 // --- DataVolumes ----------------------------------------------------------------------
 
 export type DiskSource =
