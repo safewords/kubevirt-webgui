@@ -8,7 +8,7 @@ import { asked, greetWith, setScenario, type Scenario } from './gateway'
 import { usualObjects } from './fixtures/objects'
 import { hello } from './fixtures/session'
 import { gateway, type Hello } from '@/api/gateway'
-import { dialogState, dismissToast, openDialog, registerConfirmComponent, registerTaskLogOpener, toastState } from '@/services/dialogs'
+import { dialogState, dismissToast, openDialog, registerConfirmComponent, registerPromptComponent, registerTaskLogOpener, toastState } from '@/services/dialogs'
 import { install, registry } from '@/plugins/registry'
 import core from '@/plugins/core'
 import atomicUsb from '@/plugins/atomic-usb'
@@ -17,6 +17,7 @@ import { useCluster } from '@/stores/cluster'
 import { useSession } from '@/stores/session'
 import { resetWatches } from '@/stores/watch'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
+import PromptDialog from '@/components/ui/PromptDialog.vue'
 import TaskLogDialog from '@/components/layout/TaskLogDialog.vue'
 
 export interface AppOptions extends Omit<Scenario, 'objects'> {
@@ -59,6 +60,7 @@ export async function startApp({ objects = usualObjects, session = 'signed-in', 
   pinia = createPinia()
   setActivePinia(pinia)
   registerConfirmComponent(ConfirmDialog)
+  registerPromptComponent(PromptDialog)
   registerTaskLogOpener((id) => openDialog(TaskLogDialog, { id }))
 
   gateway.onOpen = () => useSession().resume()

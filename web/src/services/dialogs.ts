@@ -132,3 +132,20 @@ export async function run<T>(title: string, action: () => Promise<T>, options: {
     return undefined
   }
 }
+
+export interface AskOptions {
+  title: string
+  label: string
+  hint?: string
+  confirmText: string
+  value?: string
+  multiline?: boolean
+}
+let promptComponent: Component
+export function registerPromptComponent(component: Component) {
+  promptComponent = markRaw(component)
+}
+/** Ask for one piece of text. `undefined` when the dialog was cancelled. */
+export function ask(options: AskOptions): Promise<string | undefined> {
+  return openDialog<string>(promptComponent, options as unknown as Record<string, unknown>)
+}

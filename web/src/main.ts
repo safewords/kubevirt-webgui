@@ -9,8 +9,9 @@ import { router } from './router'
 import { gateway } from './api/gateway'
 import { useSession } from './stores/session'
 import { exposeApi, loadPlugins } from './plugins/loader'
-import { registerConfirmComponent, registerTaskLogOpener, openDialog } from './services/dialogs'
+import { registerConfirmComponent, registerPromptComponent, registerTaskLogOpener, openDialog } from './services/dialogs'
 import ConfirmDialog from './components/ui/ConfirmDialog.vue'
+import PromptDialog from './components/ui/PromptDialog.vue'
 import TaskLogDialog from './components/layout/TaskLogDialog.vue'
 
 // The stylesheet is imported above; don't inject it at runtime (CSP).
@@ -31,6 +32,7 @@ gateway.onSessionExpired = () => {
 }
 
 registerConfirmComponent(ConfirmDialog)
+registerPromptComponent(PromptDialog)
 registerTaskLogOpener((id) => openDialog(TaskLogDialog, { id }))
 exposeApi()
 
