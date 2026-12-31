@@ -206,7 +206,7 @@ export const WindowsFromAContainerDisk: Story = {
 }
 
 export const WithoutInstanceTypes: Story = {
-  parameters: { app: { gateway: { 'cluster.discovery': discoveryWithout('instancetype.kubevirt.io') } } },
+  parameters: { app: { gateway: { 'cluster.discovery': () => discoveryWithout('instancetype.kubevirt.io') } } },
   async play() {
     await go('CPU')
     await expect(wizard().getByRole('radio', { name: 'Instance type' })).toBeDisabled()

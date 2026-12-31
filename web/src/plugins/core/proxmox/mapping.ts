@@ -8,7 +8,8 @@
 import { dump } from 'js-yaml'
 import type { KObject } from '@/api/types'
 import { DESCRIPTION_ANNOTATION, TAG_PREFIX } from '@/util/kubevirt'
-import { toDnsLabel } from '@/util/format'
+import { isDnsLabel, toDnsLabel } from '@/util/format'
+import type { Problems } from '@/plugins/core/create/steps'
 
 // --- what the server sends -------------------------------------------------------
 
@@ -82,7 +83,7 @@ export interface PveVmDetail {
   node: string
   vmid: number
   status: string
-  timezone?: string
+  timezone?: string | null
   config: PveConfig
   raw: Record<string, unknown>
 }
@@ -156,7 +157,7 @@ export function initialModel(detail: PveVmDetail, options: { namespace: string; 
     namespace: options.namespace,
     name: toDnsLabel(c.name || `vm-${detail.vmid}`).slice(0, 50).replace(/-+$/, '') || `vm-${detail.vmid}`,
     description: c.description ?? '',
-    tags: c.tags.map((t) => t.toLowerCase().replace(/[^a-z0-9_.-]+/g, '-')).filter((t) => /^[a-z0-9]([-a-z0-9_.]*[a-z0-9])?$/.test(t)),
+    tags: c.tags.map((t) => t.toLowerCase().replace(/[^a-z0-9_.-]+/g, '-')).filter((t) => t.length <= 63 && /^[a-z0-9]([-a-z0-9_.]*[a-z0-9])?$/.test(t)),
     start: false,
     cpuModel: options.cpuModel,
     sockets: c.sockets,
@@ -201,8 +202,8 @@ export function warnings(detail: PveVmDetail, m: ImportModel): string[] {
   for (const d of c.disks) {
     const chosen = m.disks.find((x) => x.key === d.key)
     if (d.bus === 'ide') out.push(`${d.key}: IDE becomes SATA.`)
-    if (chosen?.include && chosen.bus !== diskBus(d.bus)) out.push(`${d.key}: moves from ${d.bus} to ${chosen.bus} — the guest needs a driver for the new bus (Windows especially).`)
-    if (!d.importable && d.note) out.push(`${d.key}: not copied — ${d.note}.`)
+    if (chosen?.include && chosen.bus !== diskBus(d.bus)) out.push(`${d.key}: moves from ${d.bus} to ${chosen.bus}. The guest needs a driver for the new bus (Windows especially).`)
+    if (!d.importable && d.note) out.push(`${d.key}: not copied (${d.note}).`)
   }
   for (const n of c.nics) {
     const mapped = nicModel(n.model)
@@ -217,11 +218,11 @@ export function warnings(detail: PveVmDetail, m: ImportModel): string[] {
   // Seen with Home Assistant OS: its saved connection matched Proxmox's PCI
   // slot and held a static LAN address, so the NIC came up disabled.
   if (podNics.some((n) => n.attach === 'masquerade')) {
-    out.push('The guest keeps the network settings it had on Proxmox. If they use a static address, or are tied to the old NIC (its PCI slot or interface name — the NIC sits at a different address here), the guest comes up offline: on the pod network it must use DHCP on its new interface. Home Assistant OS: `ha network update <interface> --ipv4-method auto`.')
+    out.push('The guest keeps the network settings it had on Proxmox. If they use a static address, or are tied to the old NIC (its PCI slot or interface name, which differ here), the guest comes up offline: on the pod network it must use DHCP on its new interface. Home Assistant OS: `ha network update <interface> --ipv4-method auto`.')
   }
   if (c.usb.length) out.push(`USB passthrough (${c.usb.map((u) => u.host).join(', ')}) is not moved: attach the device to the new VM from its USB tab once it runs.`)
   if (c.cpuType === 'host' && m.cpuModel !== 'host-passthrough') out.push(`Proxmox gave the guest the host's CPU; here it gets ${m.cpuModel || 'the cluster default'}.`)
-  if (c.hasSnapshots) out.push('Proxmox snapshots are not copied — only the current state of each disk.')
+  if (c.hasSnapshots) out.push('Proxmox snapshots are not copied, only the current state of each disk.')
   return out
 }
 
@@ -339,19 +340,19 @@ export function buildImport(detail: PveVmDetail, m: ImportModel): { vm: KObject;
   return { vm, disks: mapping }
 }
 
-/** What is wrong with the choices, per wizard step. */
-export function problems(detail: PveVmDetail, m: ImportModel): { settings: string[]; disks: string[]; network: string[] } {
-  const out = { settings: [] as string[], disks: [] as string[], network: [] as string[] }
-  if (!/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(m.name) || m.name.length > 50) out.settings.push('The name must be lowercase letters, digits and dashes, at most 50 characters')
-  if (!/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(m.namespace)) out.settings.push('Choose a valid namespace')
-  if (![m.sockets, m.cores].every((n) => Number.isInteger(n) && n >= 1)) out.settings.push('Sockets and cores must be whole numbers of at least 1')
-  if (!(m.memoryMib >= 128)) out.settings.push('Memory must be at least 128 MiB')
-  if (m.secureBoot && m.firmware !== 'uefi') out.settings.push('Secure Boot needs UEFI firmware')
-  for (const d of m.disks.filter((x) => x.include)) {
-    const source = detail.config.disks.find((x) => x.key === d.key)
-    if (!source?.sizeBytes) out.disks.push(`${d.key}: its size is unknown, so it cannot be copied`)
+/** What is wrong with the choices, per wizard step and field. */
+export function problems(detail: PveVmDetail, m: ImportModel): Required<Problems<'settings' | 'disks' | 'network'>> {
+  const out: Required<Problems<'settings' | 'disks' | 'network'>> = { settings: {}, disks: {}, network: {} }
+  if (!m.name || !isDnsLabel(m.name) || m.name.length > 50) out.settings.name = { text: 'The name must be lowercase letters, digits and dashes, at most 50 characters' }
+  if (!m.namespace || !isDnsLabel(m.namespace)) out.settings.namespace = { text: 'Choose a valid namespace' }
+  for (const part of ['sockets', 'cores'] as const) {
+    if (!Number.isInteger(m[part]) || m[part] < 1) out.settings[part] = { text: `The number of ${part} must be a whole number of at least 1` }
   }
-  if (m.nics.filter((n) => n.attach === 'masquerade' || n.attach === 'bridge').length > 1) out.network.push('Only one NIC can use the pod network')
+  if (!(m.memoryMib >= 128)) out.settings.memory = { text: 'Memory must be at least 128 MiB' }
+  for (const d of m.disks.filter((x) => x.include)) {
+    if (!detail.config.disks.find((x) => x.key === d.key)?.sizeBytes) out.disks[d.key] = { text: `The size of ${d.key} is unknown, so it cannot be copied` }
+  }
+  for (const n of m.nics.filter((x) => x.attach === 'masquerade' || x.attach === 'bridge').slice(1)) out.network[n.key] = { text: `Only one NIC can use the pod network; connect ${n.key} to another network or leave it out` }
   return out
 }
 
