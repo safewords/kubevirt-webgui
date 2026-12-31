@@ -38,7 +38,7 @@ async function clone() {
       namespace: props.ctx.namespace,
       name: props.ctx.name,
       target: target.value,
-      apiVersion: cluster.versionFor('clone.kubevirt.io', 'virtualmachineclones') ?? undefined,
+      apiVersion: cluster.versionFor('clone.kubevirt.io', 'virtualmachineclones')!,
       labelFilters: copyLabels.value ? ['*'] : ['!*'],
       annotationFilters: copyAnnotations.value ? ['*'] : ['!*'],
     })

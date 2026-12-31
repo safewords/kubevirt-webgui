@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { faRotate, faCircleInfo, faUsers, faHardDrive, faNetworkWired, faSnowflake } from '@fortawesome/free-solid-svg-icons'
 import type { ObjectContext } from '@/plugins/registry'
-import { errorMessage, isRpcError } from '@/api/gateway'
+import type { RpcError } from '@/api/gateway'
 import { vmApi } from '@/api/k8s'
 import { condition } from '@/util/kubevirt'
 import { bytes, dateTime } from '@/util/format'
@@ -20,7 +20,7 @@ const unsupported = computed(() => condition(vmi.value, 'UnsupportedAgent'))
 
 const data = ref<{ os: any; users: any; filesystems: any } | null>(null)
 const loading = ref(false)
-const error = ref<{ message: string; status?: number } | null>(null)
+const error = ref<RpcError | null>(null)
 const loadedAt = ref<number | null>(null)
 
 /** The latest question asked. An answer to an earlier one is too late. */
@@ -29,16 +29,19 @@ async function refresh() {
   if (!running.value || !connected.value) return
   const question = ++asked
   loading.value = true
+  let answer: typeof data.value = null
+  let failure: RpcError | null = null
   try {
-    const answer = await vmApi.guest(props.ctx.namespace!, props.ctx.name)
-    if (question !== asked) return
-    data.value = answer
-    loadedAt.value = Date.now()
-    error.value = null
+    answer = await vmApi.guest(props.ctx.namespace!, props.ctx.name)
   } catch (e) {
-    if (question === asked) error.value = { message: errorMessage(e), status: isRpcError(e) ? e.status : undefined }
+    failure = e as RpcError
   }
-  if (question === asked) loading.value = false
+  if (question !== asked) return
+  loading.value = false
+  error.value = failure
+  if (!answer) return
+  data.value = answer
+  loadedAt.value = Date.now()
 }
 watch(
   () => connected.value && vmi.value!.metadata.uid,

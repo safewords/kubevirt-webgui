@@ -45,11 +45,14 @@ export const OnlySerial: Story = {
   },
 }
 
-/** And then it stops. */
+/** Its serial console is taken away while it is on screen, and then it stops. */
 export const OnlyScreen: Story = {
-  parameters: having({ autoattachSerialConsole: false }),
   async play({ canvas }) {
     await asked('vnc')
+    await userEvent.click(toggle(canvas, /^Serial/))
+    await asked('vnc', 'serial')
+    theCluster().change(INSTANCE, { spec: { domain: { devices: { autoattachSerialConsole: false } } } })
+    await asked('vnc', 'serial', 'vnc')
     await waitFor(() => expect(toggle(canvas, /^Serial/)).toBeDisabled())
     theCluster().delete(INSTANCE)
     await expect(await canvas.findByText('The VM is not running')).toBeVisible()

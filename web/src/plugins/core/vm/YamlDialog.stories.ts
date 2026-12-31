@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { expect, fn, screen, userEvent, waitFor } from 'storybook/test'
+import { closedAgain } from '@/test/fixtures/machines'
 import { closed, dialog } from '@/test/story'
 import { realUser } from '../../../../.storybook/kit/user.js'
 import YamlDialog from './YamlDialog.vue'
@@ -101,3 +102,5 @@ export const ChangedMeanwhile: Story = {
 }
 
 export const OnASmallPhone: Story = { globals: { viewport: { value: 'phone320' } } }
+
+export const Closed: Story = { play: closedAgain }

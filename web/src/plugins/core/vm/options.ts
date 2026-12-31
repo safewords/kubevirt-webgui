@@ -243,7 +243,7 @@ export function optionRows(ctx: ObjectContext): OptionRow[] {
     { id: 'run', icon: faPowerOff, label: 'Run strategy (start at boot)', value: runStrategy(vm), edit: editRunStrategy },
     { id: 'eviction', icon: faPersonWalkingArrowRight, label: 'Eviction strategy', value: spec.evictionStrategy ?? 'cluster default', edit: editEviction },
     { id: 'boot', icon: faListOl, label: 'Boot order', value: bootOrderSummary(spec), edit: (c) => openDialog(BootOrderDialog, { ctx: c }).then((r) => r && saved('Boot order')) },
-    { id: 'grace', icon: faHourglassHalf, label: 'Shutdown timeout', value: spec.terminationGracePeriodSeconds !== undefined ? `${spec.terminationGracePeriodSeconds}s` : 'default (180s)', edit: editGrace },
+    { id: 'grace', icon: faHourglassHalf, label: 'Shutdown timeout', value: spec.terminationGracePeriodSeconds != null ? `${spec.terminationGracePeriodSeconds}s` : 'default (180s)', edit: editGrace },
     { id: 'placement', icon: faLocationDot, label: 'Node placement', value: summarizePlacement(vm), edit: (c) => openDialog(PlacementDialog, { ctx: c }).then((r) => r && saved('Node placement')) },
     {
       id: 'affinity',

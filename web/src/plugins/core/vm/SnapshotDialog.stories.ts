@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { expect, screen, waitFor } from 'storybook/test'
 import { condition, kubevirt, stoppedVm, vm, vmi } from '@/test/fixtures/objects'
 import { discoveryWithout } from '@/test/fixtures/discovery'
-import { opened, vmDialog } from '@/test/fixtures/machines'
+import { closedAgain, opened, twice, vmDialog } from '@/test/fixtures/machines'
 import { calls, fail, never } from '@/test/gateway'
 import { closed } from '@/test/story'
 import { realUser } from '../../../../.storybook/kit/user.js'
@@ -34,8 +34,7 @@ export const Taken: Story = {
     await expect(take()).toBeDisabled()
     await user.fill(name, 'before-upgrade')
     await user.fill(screen.getByLabelText('Description'), '  Before the kernel upgrade  ')
-    name.focus()
-    await user.keyboard('{Enter}')
+    twice(take())
     await waitFor(() => expect(closed).toHaveBeenCalledWith(true))
     await expect(calls('vm.snapshot')).toEqual([expect.objectContaining({ name: 'web-1', snapshot: 'before-upgrade', description: 'Before the kernel upgrade' })])
   },
@@ -111,3 +110,5 @@ export const Starting: Story = {
     await expect(calls('vm.snapshot')).toHaveLength(1)
   },
 }
+
+export const Closed: Story = { play: closedAgain }

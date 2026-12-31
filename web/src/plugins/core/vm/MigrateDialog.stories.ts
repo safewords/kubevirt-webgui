@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { expect, screen, waitFor } from 'storybook/test'
 import { condition, node, vm, vmi } from '@/test/fixtures/objects'
-import { INSTANCE, opened, vmDialog } from '@/test/fixtures/machines'
+import { APP, INSTANCE, closedAgain, opened, vmDialog } from '@/test/fixtures/machines'
 import { calls, fail, never, theCluster } from '@/test/gateway'
 import { closed } from '@/test/story'
 import { realUser } from '../../../../.storybook/kit/user.js'
@@ -160,6 +160,21 @@ export const OnlyNode: Story = {
   },
 }
 
+/** Nothing is set about its CPU, and there is one other node, which has another. Then the VM stops. */
+export const StopsMeanwhile: Story = {
+  parameters: { app: { objects: () => [machine('heron', 'Skylake', [], { 'kubevirt.io/schedulable': 'false' }), machine('kestrel', 'EPYC', ['Westmere']), vm('web-1'), vmi('web-1', { spec: { domain: { cpu: null } } })] } },
+  async play() {
+    await opened()
+    await expect(await screen.findByText('No node can take this VM')).toBeVisible()
+    await expect(choice(/kestrel.*different host CPU/)).toBeDisabled()
+    await expect(screen.queryByText(/such as/)).toBeNull()
+    theCluster().delete(INSTANCE)
+    theCluster().change(APP, { status: { printableStatus: 'Stopped' } })
+    await expect(await screen.findByText(/this one is stopped/)).toBeVisible()
+    await expect(migrate()).toBeDisabled()
+  },
+}
+
 export const NodesNotVisible: Story = {
   parameters: { app: { denied: ['list nodes'] } },
   async play() {
@@ -190,3 +205,5 @@ export const Starting: Story = {
     await expect(await screen.findByRole('button', { name: 'Starting…' })).toBeDisabled()
   },
 }
+
+export const Closed: Story = { play: closedAgain }

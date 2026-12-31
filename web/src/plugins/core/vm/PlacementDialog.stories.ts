@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { expect, screen, waitFor } from 'storybook/test'
 import { condition, node, stoppedVm, usualObjects, vm, vmi, storageClass, pvc } from '@/test/fixtures/objects'
-import { APP, opened, vmDialog } from '@/test/fixtures/machines'
+import { APP, closedAgain, opened, vmDialog } from '@/test/fixtures/machines'
 import { calls, fail, never, theCluster } from '@/test/gateway'
 import { closed } from '@/test/story'
 import { realUser } from '../../../../.storybook/kit/user.js'
@@ -202,3 +202,5 @@ export const Saving: Story = {
     await expect(await screen.findByRole('button', { name: 'Saving…' })).toBeDisabled()
   },
 }
+
+export const Closed: Story = { play: closedAgain }

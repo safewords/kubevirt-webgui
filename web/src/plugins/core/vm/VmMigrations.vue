@@ -47,7 +47,7 @@ const now = ref(Date.now())
 const timer = setInterval(() => (now.value = Date.now()), 1000)
 onBeforeUnmount(() => clearInterval(timer))
 
-const started = (m: KObject) => Date.parse(m.status?.migrationState?.startTimestamp ?? m.metadata.creationTimestamp ?? '') || 0
+const started = (m: KObject) => Date.parse(m.status?.migrationState?.startTimestamp ?? m.metadata.creationTimestamp!)
 /** How long it took. Unknown for one that failed before it got going, which has no end of its own. */
 function took(m: KObject): number | null {
   const { migrationState, phaseTransitionTimestamps = [] } = m.status ?? {}

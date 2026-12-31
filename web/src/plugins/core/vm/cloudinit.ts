@@ -138,7 +138,7 @@ export function applyStructured(user: string, network: string, fields: Structure
 }
 
 function changedUser(user: string, before: Structured, fields: Structured): string {
-  const doc = cloudConfig(user) ?? {}
+  const doc = cloudConfig(user)!
   const set = (key: string, value: unknown) => {
     if (!value || (Array.isArray(value) && !value.length)) delete doc[key]
     else doc[key] = value

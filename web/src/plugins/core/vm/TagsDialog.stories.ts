@@ -5,7 +5,7 @@ import { calls, fail, never, theCluster } from '@/test/gateway'
 import { closed } from '@/test/story'
 import { realUser } from '../../../../.storybook/kit/user.js'
 import TagsDialog from './TagsDialog.vue'
-import { APP, opened, vmDialog } from '@/test/fixtures/machines'
+import { APP, closedAgain, opened, vmDialog } from '@/test/fixtures/machines'
 
 const meta = {
   title: 'Virtual machine/TagsDialog',
@@ -119,3 +119,5 @@ export const None: Story = {
     await expect(screen.queryByText('In use elsewhere:')).not.toBeInTheDocument()
   },
 }
+
+export const Closed: Story = { play: closedAgain }

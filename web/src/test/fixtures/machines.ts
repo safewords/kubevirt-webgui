@@ -1,6 +1,6 @@
 /** What the stories of a virtual machine's screens and dialogs share. */
 import { defineComponent, h, onMounted, type Component } from 'vue'
-import { screen } from 'storybook/test'
+import { expect, screen, userEvent, waitFor } from 'storybook/test'
 import { useObjectContext } from '@/components/layout/objectContext'
 import { openDialog } from '@/services/dialogs'
 import type { KObject } from '@/api/types'
@@ -42,6 +42,20 @@ export const vmDialog = (component: Component) => (args: { on?: On } & Record<st
 
 /** The dialog, once it is there. */
 export const opened = () => screen.findByRole('dialog')
+
+/** `play` of a dialog that is closed again without doing anything. */
+export async function closedAgain() {
+  await opened()
+  await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+  await waitFor(() => expect(closed).toHaveBeenCalledWith(undefined))
+  await waitFor(() => expect(document.getElementById('opener')).toHaveFocus())
+}
+
+/** Pressed again before the screen could show that it had been. */
+export function twice(button: HTMLElement) {
+  button.click()
+  button.click()
+}
 
 const object = (apiVersion: string, kind: string, name: string, rest: object, created = new Date().toISOString()): KObject =>
   ({ apiVersion, kind, metadata: { name, namespace: NAMESPACE, uid: `${kind}-${name}`, resourceVersion: '1', creationTimestamp: created }, ...rest }) as KObject

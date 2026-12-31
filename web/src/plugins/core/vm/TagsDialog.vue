@@ -46,7 +46,6 @@ function remove(tag: string) {
 }
 
 async function save() {
-  if (problem.value) return
   add(typed.value)
   const labels = Object.fromEntries([...added.value.map((t) => [t, ''] as const), ...removed.value.map((t) => [t, null] as const)].map(([t, value]) => [`${TAG_PREFIX}${t}`, value]))
   if (await saving(() => updateVm(props.ctx, () => ({ metadata: { labels } })))) emit('close', true)

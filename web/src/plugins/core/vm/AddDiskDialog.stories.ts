@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { expect, screen, waitFor } from 'storybook/test'
 import { dataVolume, pvc, stoppedVm, storageClass, usualObjects, vm, vmi } from '@/test/fixtures/objects'
-import { APP, INSTANCE, opened, vmDialog } from '@/test/fixtures/machines'
+import { APP, INSTANCE, closedAgain, opened, vmDialog } from '@/test/fixtures/machines'
 import { calls, fail, startTask, theCluster, type Answer } from '@/test/gateway'
 import { closed } from '@/test/story'
 import { realUser } from '../../../../.storybook/kit/user.js'
@@ -121,6 +121,18 @@ export const ExistingDisk: Story = {
   },
 }
 
+/** It says who would share it. */
+export const DiskOfTwoOthers: Story = {
+  parameters: { app: { objects: () => [stoppedVm('web-1'), pvc('shared'), ...['build-runner', 'lab-1'].map((name) => stoppedVm(name, { spec: { template: { spec: { volumes: [{ name: 'data', persistentVolumeClaim: { claimName: 'shared' } }] } } } }))] } },
+  async play() {
+    const user = await realUser()
+    await opened()
+    await user.click(screen.getByRole('button', { name: 'Existing disk' }))
+    await user.selectOptions(field('Disk'), 'shared')
+    await expect(screen.getByText(/build-runner, lab-1 have this disk too/)).toBeVisible()
+  },
+}
+
 /** An image can be in many drives at once. */
 export const Drive: Story = {
   args: { cdrom: true },
@@ -184,12 +196,12 @@ export const NamesInUse: Story = {
 
 /** Somebody else adds one of the same name in the moment before it is saved. */
 export const AddedMeanwhile: Story = {
-  parameters: { app: { ...stopped(), gateway: { 'resource.patch': fail(409, 'Conflict', 'the object has been modified') } } },
+  parameters: { app: { ...stopped(), gateway: { 'resource.patch': fail(409, 'Conflict', 'the object has been modified'), 'resource.get': () => stoppedVm('web-1', { spec: { template: { spec: { volumes: [{ name: 'disk0', emptyDisk: {} }] } } } }) } } },
   async play() {
     const user = await realUser()
     await opened()
     await user.click(add())
-    await expect(await screen.findByRole('alert')).toHaveTextContent('the object has been modified')
+    await expect(await screen.findByRole('alert')).toHaveTextContent('Somebody else has just added disk0. Choose another name.')
     theCluster().change(APP, { spec: { template: { spec: { volumes: [{ name: 'disk0', emptyDisk: {} }] } } } })
     await user.click(add())
     await expect(await screen.findByText(/has a disk or volume with that name/)).toBeVisible()
@@ -211,3 +223,5 @@ export const StoppedMeanwhile: Story = {
     await expect(calls('resource.patch')).toHaveLength(1)
   },
 }
+
+export const Closed: Story = { play: closedAgain }

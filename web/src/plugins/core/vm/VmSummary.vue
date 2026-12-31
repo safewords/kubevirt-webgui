@@ -22,7 +22,7 @@ const router = useRouter()
 const vm = computed(() => props.ctx.object)
 const vmi = computed(() => props.ctx.related.vmi)
 const state = computed(() => vmState(vm.value, vmi.value))
-const spec = computed(() => (vmi.value ? vmi.value.spec : templateSpec(vm.value)) ?? {})
+const spec = computed(() => (vmi.value ? vmi.value.spec : templateSpec(vm.value)))
 const cpuCount = computed(() => vcpus(spec.value))
 const memory = computed(() => memoryBytes(spec.value) || quantity(vmi.value?.status?.memory?.guestCurrent))
 /** An instance type brings processors and memory with it: a VM that is off does not say how much. */
@@ -30,13 +30,13 @@ const sized = computed(() => !!spec.value.domain?.cpu || !!memory.value || !inst
 const ips = computed(() => addresses(vmi.value))
 
 const samples = ref<MetricSample[]>([])
-const samplesError = ref<RpcError | null>(null)
+const samplesError = ref<RpcError>()
 let sub: Subscription | null = null
 
 function subscribe() {
   sub?.close()
   samples.value = []
-  samplesError.value = null
+  samplesError.value = undefined
   if (!vmi.value) return
   sub = gateway.subscribe(
     'metrics.vmi',
@@ -45,7 +45,7 @@ function subscribe() {
       if (event.type === 'history') samples.value = event.samples
       else if (event.type === 'sample' && samples.value.at(-1)?.ts !== event.sample.ts) samples.value = [...samples.value.slice(-719), event.sample]
     },
-    (error) => (samplesError.value = error ?? null),
+    (error) => (samplesError.value = error),
   )
 }
 watch(() => vmi.value?.metadata.uid, subscribe, { immediate: true })
@@ -62,15 +62,17 @@ async function refreshShot() {
   const uid = vmi.value?.metadata.uid
   const wanted = () => onScreen.value && vmi.value?.metadata.uid === uid
   if (!wanted()) return
+  let picture = screenshot.value
+  let failure = null
   try {
-    const { dataUrl } = await vmApi.screenshot(props.ctx.namespace!, props.ctx.name)
-    // It may have stopped since.
-    if (!wanted()) return
-    screenshot.value = dataUrl
-    screenshotError.value = null
+    picture = (await vmApi.screenshot(props.ctx.namespace!, props.ctx.name)).dataUrl
   } catch (e) {
-    screenshotError.value = errorMessage(e)
+    failure = errorMessage(e)
   }
+  // It may have stopped since.
+  if (!wanted()) return
+  screenshot.value = picture
+  screenshotError.value = failure
 }
 watch(
   () => onScreen.value && vmi.value?.metadata.uid,
@@ -98,14 +100,14 @@ const volumes = computed(() => spec.value.volumes ?? [])
 const nics = computed(() => spec.value.domain?.devices?.interfaces ?? [])
 const inv = useInventory()
 const unschedulable = computed(() => unschedulableReason(vmi.value))
-const hints = computed(() => (unschedulable.value ? schedulingHints(unschedulable.value, spec.value, inv.nodes) : []))
+const hints = computed(() => schedulingHints(unschedulable.value!, spec.value, inv.nodes))
 // The pending attempt was made from the VM as it was then; KubeVirt does not
 // update it when the VM changes (it only sets RestartRequired). Say what
 // differs, so a fix already made does not look like it did nothing.
 const staleChanges = computed(() => {
   if (!vmi.value || !vm.value) return []
   const now = templateSpec(vm.value)
-  const then = vmi.value.spec ?? {}
+  const then = vmi.value.spec
   const out: string[] = []
   const memNow = now?.domain?.memory?.guest ?? now?.domain?.resources?.requests?.memory
   const memThen = then?.domain?.memory?.guest ?? then?.domain?.resources?.requests?.memory

@@ -5,7 +5,7 @@ import {
   faShieldHalved, faDice, faDog, faRotateRight,
 } from '@fortawesome/free-solid-svg-icons'
 import type { ObjectContext } from '@/plugins/registry'
-import { errorMessage, gateway, isRpcError } from '@/api/gateway'
+import { gateway, type RpcError } from '@/api/gateway'
 import { useInventory } from '@/plugins/core/inventory'
 import { can } from '@/stores/access'
 import { openDialog } from '@/services/dialogs'
@@ -34,23 +34,23 @@ const usesInstancetype = computed(() => !!vm.value?.spec?.instancetype || !!vm.v
 
 // With an instance type or preference, the effective values only exist in the expanded spec.
 const expanded = ref<any>(null)
-const expandError = ref<{ message: string; status?: number } | null>(null)
+const expandError = ref<RpcError | null>(null)
 /** The latest question asked. An answer to an earlier one is about an older VM. */
 let asked = 0
 async function expand() {
   const question = ++asked
   let answer = null
-  let error = null
+  let failure: RpcError | null = null
   if (usesInstancetype.value) {
     try {
       answer = await gateway.call('vm.expandSpec', { namespace: props.ctx.namespace, name: props.ctx.name })
     } catch (e) {
-      error = { message: errorMessage(e), status: isRpcError(e) ? e.status : undefined }
+      failure = e as RpcError
     }
   }
   if (question !== asked) return
   expanded.value = answer
-  expandError.value = error
+  expandError.value = failure
 }
 watch(() => usesInstancetype.value && vm.value!.metadata.resourceVersion, expand, { immediate: true })
 

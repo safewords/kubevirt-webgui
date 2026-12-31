@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { expect, fn, screen, userEvent, waitFor } from 'storybook/test'
+import { closedAgain, twice } from '@/test/fixtures/machines'
 import { closed, dialog } from '@/test/story'
 import { realUser } from '../../../../.storybook/kit/user.js'
 import FormDialog, { type FormField } from './FormDialog.vue'
@@ -52,13 +53,14 @@ export const EveryKindOfField: Story = {
   },
 }
 
-/** Enter pressed twice while the server is still thinking is one save. */
+/** Save pressed again while the server is still thinking is one save. */
 export const SavesOnce: Story = {
   args: { submit: fn(() => new Promise<void>((resolve) => (answer = resolve))) },
   async play({ args }) {
     const user = await realUser()
     await waitFor(() => expect(screen.getByLabelText('Guest memory')).toHaveFocus())
-    await user.keyboard('{Enter}{Enter}')
+    twice(screen.getByRole('button', { name: 'Save' }))
+    await user.keyboard('{Enter}')
     await waitFor(() => expect(screen.getByRole('button', { name: 'Saving…' })).toBeDisabled())
     await expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
     await user.keyboard('{Escape}')
@@ -141,3 +143,5 @@ export const OnASmallPhone: Story = {
   globals: { viewport: { value: 'phone320' } },
   args: { title: `Edit Hard Disk ${'a-long-disk-name-'.repeat(5)}`, description: `${'a-long-claim-name-'.repeat(6)} is 40.0 GiB.` },
 }
+
+export const Closed: Story = { play: closedAgain }

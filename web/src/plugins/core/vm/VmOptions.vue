@@ -12,13 +12,13 @@ const props = defineProps<{ ctx: ObjectContext }>()
 /** For what outlives this screen: a dialog, and what it saves. */
 const mine = held(props.ctx)
 
-const rows = computed(() => (props.ctx.object ? optionRows(props.ctx) : []))
+const rows = computed(() => optionRows(props.ctx))
 const columns: Column<OptionRow>[] = [
   { key: 'label', label: 'Option', width: '18rem', sortable: false },
   { key: 'value', label: 'Value', sortable: false, class: 'whitespace-normal py-1 break-words min-w-64' },
 ]
 const selectedId = ref<string | null>(null)
-const selected = computed(() => rows.value.find((r) => r.id === selectedId.value) ?? null)
+const selected = computed(() => rows.value.find((r) => r.id === selectedId.value))
 const mayEdit = computed(() => can({ verb: 'patch', group: 'kubevirt.io', resource: 'virtualmachines', namespace: props.ctx.namespace, name: props.ctx.name }) === true)
 
 function edit(row: OptionRow) {

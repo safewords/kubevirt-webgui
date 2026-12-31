@@ -133,6 +133,22 @@ export const PodNetworkTaken: Story = {
   },
 }
 
+/** Somebody else adds one of the same name in the moment before it is saved. */
+export const AddedMeanwhile: Story = {
+  parameters: {
+    app: {
+      ...devices([], []),
+      gateway: { 'resource.patch': fail(409, 'Conflict', 'the object has been modified'), 'resource.get': () => vm('web-1', { spec: { template: { spec: { domain: { devices: { interfaces: [{ name: 'net0', bridge: {} }] } } } } } }) },
+    },
+  },
+  async play() {
+    const user = await realUser()
+    await opened()
+    await user.click(press('Add'))
+    await expect(await screen.findByRole('alert')).toHaveTextContent('Somebody else has just added net0. Choose another name.')
+  },
+}
+
 export const Removed: Story = {
   args: { name: 'lan' },
   parameters: { app: devices([{ name: 'lan', bridge: {} }], [{ name: 'lan', multus: { networkName: 'vlan-20' } }]) },

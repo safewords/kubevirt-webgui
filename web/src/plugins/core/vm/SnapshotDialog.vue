@@ -37,7 +37,7 @@ const ready = computed(() => !busy.value && !problem.value && gate.value !== fal
 async function take() {
   if (!ready.value) return
   const taken = await saving(async () => {
-    const apiVersion = cluster.versionFor('snapshot.kubevirt.io', 'virtualmachinesnapshots') ?? undefined
+    const apiVersion = cluster.versionFor('snapshot.kubevirt.io', 'virtualmachinesnapshots')!
     openTaskLog((await vmApi.snapshot(props.ctx.namespace!, props.ctx.name, name.value, description.value.trim() || undefined, apiVersion)).task)
   })
   if (taken) emit('close', true)

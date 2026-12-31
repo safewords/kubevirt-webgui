@@ -60,7 +60,7 @@ const mayRollBack = computed(() => !!current.value && mayRestore.value && gate.v
 
 const columns: Column<KObject>[] = [
   { key: 'name', label: 'Name', value: (s) => s.metadata.name },
-  { key: 'created', label: 'Date', value: (s) => Date.parse(taken(s) ?? '') || 0 },
+  { key: 'created', label: 'Date', value: (s) => Date.parse(taken(s)!) },
   { key: 'state', label: 'State', value: status },
   { key: 'indications', label: 'Consistency', value: (s) => (s.status?.indications ?? []).join(', ') },
   { key: 'volumes', label: 'Disks', value: (s) => (s.status?.snapshotVolumes?.includedVolumes ?? []).length },
@@ -70,7 +70,7 @@ const columns: Column<KObject>[] = [
 const restoreColumns: Column<KObject>[] = [
   { key: 'name', label: 'Restore', value: (r) => r.metadata.name },
   { key: 'snapshot', label: 'From snapshot', value: (r) => r.spec?.virtualMachineSnapshotName },
-  { key: 'time', label: 'Restored', value: (r) => Date.parse(restored(r) ?? '') || 0 },
+  { key: 'time', label: 'Restored', value: (r) => Date.parse(restored(r)!) },
   { key: 'complete', label: 'Status', value: restoreStatus },
 ]
 
@@ -84,7 +84,7 @@ async function rollback() {
     confirmText: 'Rollback',
     danger: true,
   })
-  if (ok) await run(`Rollback ${name}`, () => vmApi.restore(namespace!, name, snapshot, restoreVersion.value ?? undefined), { openLog: true })
+  if (ok) await run(`Rollback ${name}`, () => vmApi.restore(namespace!, name, snapshot, restoreVersion.value!), { openLog: true })
 }
 
 async function remove() {

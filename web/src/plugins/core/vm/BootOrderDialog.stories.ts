@@ -1,8 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { expect, screen, waitFor } from 'storybook/test'
 import { vm } from '@/test/fixtures/objects'
-import { APP, opened, vmDialog } from '@/test/fixtures/machines'
-import { calls, fail, never, theCluster } from '@/test/gateway'
+import { APP, closedAgain, opened, twice, vmDialog } from '@/test/fixtures/machines'
+import { calls, fail, never, theCluster, type Answer } from '@/test/gateway'
 import { closed } from '@/test/story'
 import { realUser } from '../../../../.storybook/kit/user.js'
 import BootOrderDialog from './BootOrderDialog.vue'
@@ -59,6 +59,26 @@ export const ChangedMeanwhile: Story = {
   },
 }
 
+/** A disk goes in the moment before it is saved: the rest keeps its order. */
+export const GoneAtTheLastMoment: Story = {
+  parameters: {
+    app: {
+      gateway: {
+        'resource.patch': ((request) => (calls('resource.patch').length === 1 ? (fail(409, 'Conflict', 'the object has been modified') as any)(request) : {})) as Answer,
+        'resource.get': () => vm('web-1', { spec: { template: { spec: { domain: { devices: { disks: [{ name: 'cloudinit', disk: {} }] } } } } } }),
+      },
+    },
+  },
+  async play() {
+    const user = await realUser()
+    await opened()
+    await user.click(screen.getByRole('checkbox', { name: /cloudinit/ }))
+    await user.click(button('Save'))
+    await waitFor(() => expect(closed).toHaveBeenCalledWith(true))
+    await expect(calls('resource.patch').at(-1)!.patch.spec.template.spec.domain.devices.disks).toEqual([{ name: 'cloudinit', disk: {}, bootOrder: 2 }])
+  },
+}
+
 export const Refused: Story = {
   parameters: { app: { gateway: { 'resource.patch': fail(422, 'Invalid', 'bootOrder must be unique') } } },
   async play() {
@@ -74,10 +94,10 @@ export const Refused: Story = {
 export const Saving: Story = {
   parameters: { app: { gateway: { 'resource.patch': never } } },
   async play() {
-    const user = await realUser()
     await opened()
-    await user.click(button('Save'))
+    twice(button('Save'))
     await expect(await screen.findByRole('button', { name: 'Saving…' })).toBeDisabled()
+    await expect(calls('resource.patch')).toHaveLength(1)
   },
 }
 
@@ -99,3 +119,5 @@ export const LongNames: Story = {
     app: { objects: () => [vm('web-1', { spec: { template: { spec: { domain: { devices: { disks: Array.from({ length: 4 }, (_, i) => ({ name: `${'archive-of-the-old-site-'.repeat(2)}${i}`, bootOrder: i + 1, disk: {} })) } } } } } })] },
   },
 }
+
+export const Closed: Story = { play: closedAgain }

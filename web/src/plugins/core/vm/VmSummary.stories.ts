@@ -65,13 +65,13 @@ export const Paused: Story = {
 
 /** It stops while a picture of its screen is on the way. */
 export const StopsMeanwhile: Story = {
-  parameters: { app: { gateway: { ...usual, 'vm.screenshot': (() => (calls('vm.screenshot').length === 1 ? picture : new Promise((done) => setTimeout(() => done({ dataUrl: SCREENSHOT }), 200)))) as Answer } } },
+  parameters: { app: { gateway: { ...usual, 'vm.screenshot': () => new Promise((done) => setTimeout(() => done({ dataUrl: SCREENSHOT }), 300)) } } },
   async play({ canvas }) {
     await waitFor(() => expect(calls('vm.screenshot')).toHaveLength(1))
     theCluster().delete(INSTANCE)
     theCluster().change(APP, { status: { printableStatus: 'Stopped' } })
     await expect(await canvas.findByText('Not running')).toBeVisible()
-    await new Promise((done) => setTimeout(done, 300))
+    await new Promise((done) => setTimeout(done, 400))
     await expect(canvas.getByText('Not running')).toBeVisible()
     await expect(fact(canvas, 'Uptime')).toHaveTextContent('—')
   },

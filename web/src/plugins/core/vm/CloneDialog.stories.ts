@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { expect, screen, waitFor } from 'storybook/test'
 import { kubevirt, stoppedVm } from '@/test/fixtures/objects'
-import { opened, vmDialog } from '@/test/fixtures/machines'
+import { closedAgain, opened, twice, vmDialog } from '@/test/fixtures/machines'
 import { calls, fail, never } from '@/test/gateway'
 import { closed } from '@/test/story'
 import { realUser } from '../../../../.storybook/kit/user.js'
@@ -35,15 +35,16 @@ export const Cloned: Story = {
   },
 }
 
-/** Enter twice in the name is still one clone. */
-export const EnterTwice: Story = {
+/** Asked for again and again, it is still one clone. */
+export const OnlyOnce: Story = {
   parameters: { app: { gateway: { 'vm.clone': never } } },
   async play() {
     const user = await realUser()
     await opened()
     await user.click(screen.getByLabelText('Copy labels and tags'))
+    twice(clone())
     target().focus()
-    await user.keyboard('{Enter}{Enter}')
+    await user.keyboard('{Enter}')
     await expect(await screen.findByRole('button', { name: 'Starting…' })).toBeDisabled()
     await expect(calls('vm.clone')).toEqual([expect.objectContaining({ labelFilters: ['!*'] })])
   },
@@ -81,3 +82,5 @@ export const Refused: Story = {
     await waitFor(() => expect(closed).toHaveBeenCalledWith(undefined))
   },
 }
+
+export const Closed: Story = { play: closedAgain }

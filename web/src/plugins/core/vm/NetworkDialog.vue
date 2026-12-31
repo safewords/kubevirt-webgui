@@ -132,7 +132,7 @@ const submit = (v: Record<string, any>) =>
       network.multus = { ...network.multus, networkName: v.nad.trim() }
     }
     // Set when the last device was removed; without it there would be no network again.
-    const { autoattachPodInterface } = now.domain?.devices ?? {}
+    const autoattachPodInterface = now.domain?.devices?.autoattachPodInterface
     return { domain: { devices: { interfaces, ...(autoattachPodInterface === false ? { autoattachPodInterface: null } : {}) } }, networks }
   })
 </script>
