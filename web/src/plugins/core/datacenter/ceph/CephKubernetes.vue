@@ -4,15 +4,15 @@ import { computed } from 'vue'
 import { faServer, faDatabase, faPlug } from '@fortawesome/free-solid-svg-icons'
 import type { KObject } from '@/api/types'
 import { useCluster } from '@/stores/cluster'
-import { can } from '@/stores/access'
-import { useMultiWatch, useWatch } from '@/stores/watch'
+import { useWatch } from '@/stores/watch'
 import { useInventory } from '@/plugins/core/inventory'
 import DataTable, { type Column } from '@/components/ui/DataTable.vue'
 import Notice from '@/components/ui/Notice.vue'
-import { age } from '@/util/format'
+import { age, quantity } from '@/util/format'
 import { nodeReady } from '@/util/kubevirt'
 import { isCephProvisioner } from '@/plugins/core/vm/placement'
-import { useClusterWatch } from '../helpers'
+import { createdAt, plural, useClusterWatch, useScopedWatch } from '../helpers'
+import LoadState from '../LoadState.vue'
 
 const cluster = useCluster()
 const inv = useInventory()
@@ -20,19 +20,11 @@ const inv = useInventory()
 // --- what Kubernetes knows ---------------------------------------------------
 
 const classes = useClusterWatch(() => (cluster.has('storage.k8s.io/v1/storageclasses') ? 'storage.k8s.io/v1' : null), 'storage.k8s.io', 'storageclasses')
-const cephClasses = computed(() => classes.items.value.filter((c) => isCephProvisioner((c as any).provisioner)))
-const classesByPool = computed(() => {
-  const map = new Map<string, string[]>()
-  for (const c of cephClasses.value) {
-    const pool = (c as any).parameters?.pool
-    if (pool) map.set(pool, [...(map.get(pool) ?? []), c.metadata.name])
-  }
-  return map
-})
+const cephClasses = computed(() => classes.items.value.filter((c) => isCephProvisioner(c.provisioner)))
 
 // ceph-csi keeps the monitors in a ConfigMap next to its secrets.
 const csiNamespace = computed(() => {
-  const params = (cephClasses.value[0] as any)?.parameters ?? {}
+  const params = cephClasses.value[0]?.parameters ?? {}
   return params['csi.storage.k8s.io/provisioner-secret-namespace'] ?? params['csi.storage.k8s.io/node-stage-secret-namespace'] ?? null
 })
 const csiConfig = useWatch(() => (csiNamespace.value ? { apiVersion: 'v1', resource: 'configmaps', namespace: csiNamespace.value, name: 'ceph-csi-config' } : null))
@@ -50,22 +42,14 @@ const monitorsByCluster = computed(() => {
 
 const classColumns: Column<KObject>[] = [
   { key: 'name', label: 'Storage class', value: (c) => c.metadata.name },
-  { key: 'driver', label: 'Driver', value: (c) => (c as any).provisioner },
-  { key: 'pool', label: 'Pool', value: (c) => (c as any).parameters?.pool ?? (c as any).parameters?.fsName ?? '' },
-  { key: 'cluster', label: 'Ceph cluster', value: (c) => (c as any).parameters?.clusterID ?? '' },
-  { key: 'mons', label: 'Monitors', value: (c) => monitorsByCluster.value.get((c as any).parameters?.clusterID)?.join(', ') ?? '' },
+  { key: 'driver', label: 'Driver', value: (c) => c.provisioner },
+  { key: 'pool', label: 'Pool', value: (c) => c.parameters?.pool ?? c.parameters?.fsName ?? '' },
+  { key: 'cluster', label: 'Ceph cluster', value: (c) => c.parameters?.clusterID ?? '' },
+  { key: 'mons', label: 'Monitors', value: (c) => monitorsByCluster.value.get(c.parameters?.clusterID)?.join(', ') ?? '' },
 ]
 
 // The CSI driver's pods: a node without a running node plugin cannot attach a Ceph disk.
-const podScope = computed(() => {
-  const allowed = can({ verb: 'list', group: '', resource: 'pods' })
-  if (allowed === undefined) return undefined
-  return allowed ? null : inv.reachableNamespaces
-})
-const csiPods = useMultiWatch(
-  () => (podScope.value !== undefined ? { apiVersion: 'v1', resource: 'pods', labelSelector: 'app in (ceph-csi-rbd,ceph-csi-cephfs)' } : null),
-  () => (podScope.value === undefined ? [] : podScope.value),
-)
+const csiPods = useScopedWatch(() => 'v1', '', 'pods', 'app in (ceph-csi-rbd,ceph-csi-cephfs)')
 const restarts = (p: KObject) => ((p.status?.containerStatuses ?? []) as any[]).reduce((n, c) => n + (c.restartCount ?? 0), 0)
 const lastRestart = (p: KObject) =>
   ((p.status?.containerStatuses ?? []) as any[]).map((c) => c.lastState?.terminated?.finishedAt).filter(Boolean).sort().pop() as string | undefined
@@ -80,7 +64,7 @@ const podColumns: Column<KObject>[] = [
   { key: 'phase', label: 'Phase', value: (p) => p.status?.phase ?? '' },
   { key: 'restarts', label: 'Restarts', align: 'right', value: restarts },
   { key: 'last', label: 'Last restart', value: (p) => lastRestart(p) ?? '' },
-  { key: 'age', label: 'Age', value: (p) => age(p.metadata.creationTimestamp) },
+  { key: 'age', label: 'Age', value: createdAt },
 ]
 /** Ready nodes that run VMs but have no Ceph node plugin. */
 const nodesWithoutPlugin = computed(() => {
@@ -124,60 +108,68 @@ const vmByClaim = computed(() => {
   return map
 })
 const claimOf = (pv: KObject) => (pv.spec?.claimRef ? `${pv.spec.claimRef.namespace}/${pv.spec.claimRef.name}` : '')
+/** An RBD image in its pool, or a CephFS subvolume in its file system. */
+function imageOf(pv: KObject) {
+  const { volumeAttributes: at = {}, volumeHandle } = pv.spec.csi
+  return [at.pool ?? at.fsName, at.imageName ?? at.subvolumeName ?? volumeHandle].filter(Boolean).join('/')
+}
 const volumeColumns: Column<KObject>[] = [
   { key: 'claim', label: 'Disk (claim)', value: claimOf },
   { key: 'vm', label: 'VM', value: (pv) => vmByClaim.value.get(claimOf(pv)) ?? '' },
-  { key: 'image', label: 'RBD image', value: (pv) => `${pv.spec?.csi?.volumeAttributes?.pool ?? '?'}/${pv.spec?.csi?.volumeAttributes?.imageName ?? pv.spec?.csi?.volumeHandle}` },
-  { key: 'size', label: 'Size', align: 'right', value: (pv) => pv.spec?.capacity?.storage ?? '' },
+  { key: 'image', label: 'Image in Ceph', value: imageOf },
+  { key: 'size', label: 'Size', align: 'right', value: (pv) => quantity(pv.spec?.capacity?.storage) },
   { key: 'modes', label: 'Access', value: (pv) => (pv.spec?.accessModes ?? []).join(', ') },
   { key: 'attached', label: 'Attached to', value: (pv) => attachedTo.value.get(pv.metadata.name)?.join(', ') ?? '' },
   { key: 'phase', label: 'Phase', value: (pv) => pv.status?.phase ?? '' },
 ]
-
 </script>
 
 <template>
   <div class="space-y-4">
-
     <section>
-      <h3 class="panel-title mb-2 flex items-center gap-2"><Fa :icon="faDatabase" class="text-fg-muted" /> Storage classes on Ceph</h3>
-      <DataTable :columns="classColumns" :rows="cephClasses" :row-key="(c) => c.metadata.uid" :default-sort="{ key: 'name', dir: 'asc' }" empty-text="No storage class uses a Ceph CSI driver">
+      <h2 class="panel-title mb-2 flex items-center gap-2"><Fa :icon="faDatabase" class="text-fg-muted" /> Storage classes on Ceph</h2>
+      <LoadState class="mb-2" what="the storage classes" :from="classes" />
+      <DataTable v-if="!classes.missing.value" label="Storage classes on Ceph" :columns="classColumns" :rows="cephClasses" :row-key="(c) => c.metadata.uid" :default-sort="{ key: 'name', dir: 'asc' }" :loading="classes.loading.value" empty-text="No storage class uses a Ceph CSI driver">
         <template #cell-driver="{ value }"><span class="mono">{{ value }}</span></template>
         <template #cell-cluster="{ value }"><span class="mono text-xs">{{ value }}</span></template>
         <template #cell-mons="{ value }"><span class="mono text-xs">{{ value || '—' }}</span></template>
       </DataTable>
-      <p class="mt-1.5 text-xs text-fg-subtle">VMs whose every disk is on these classes can use soft node placement (VM → Options → Node placement).</p>
+      <p class="mt-1.5 text-xs text-fg-muted">VMs whose every disk is on these classes can use soft node placement (VM → Options → Node placement).</p>
     </section>
 
     <section>
-      <h3 class="panel-title mb-2 flex items-center gap-2"><Fa :icon="faPlug" class="text-fg-muted" /> CSI driver</h3>
+      <h2 class="panel-title mb-2 flex items-center gap-2"><Fa :icon="faPlug" class="text-fg-muted" /> CSI driver</h2>
       <Notice v-if="nodesWithoutPlugin.length" kind="warning" class="mb-2">
         No running Ceph node plugin on {{ nodesWithoutPlugin.join(', ') }}: VMs with Ceph disks cannot start there until it runs.
       </Notice>
-      <Notice v-if="flappingPlugins.length" kind="warning" class="mb-2">
-        Restarted in the last 24 hours:
+      <Notice v-if="flappingPlugins.length" kind="warning" class="mb-2" title="Restarted in the last 24 hours">
         <ul class="mt-1 list-disc space-y-1 pl-5">
           <li v-for="p in flappingPlugins" :key="p.metadata.uid">
-            {{ p.metadata.name }} on {{ p.spec?.nodeName }} — {{ restarts(p) }} restarts, the last {{ age(lastRestart(p)!) }} ago. Its logs say why:
-            <code class="mono">kubectl logs -n {{ p.metadata.namespace }} {{ p.metadata.name }} --all-containers --previous</code>
+            {{ p.metadata.name }} on {{ p.spec?.nodeName }}: {{ plural(restarts(p), 'restart') }}, the last {{ age(lastRestart(p)!) }} ago. Its logs say why:
+            <code class="mono break-all">kubectl logs -n {{ p.metadata.namespace }} {{ p.metadata.name }} --all-containers --previous</code>
           </li>
         </ul>
         <p class="mt-1">While a node plugin is down, Ceph disks on that node cannot be mapped or unmapped.</p>
       </Notice>
-      <DataTable :columns="podColumns" :rows="csiPods.items.value" :row-key="(p) => p.metadata.uid" filterable :default-sort="{ key: 'node', dir: 'asc' }" empty-text="No ceph-csi pods visible (looked for app=ceph-csi-rbd / ceph-csi-cephfs)">
+      <LoadState class="mb-2" what="the pods of the CSI driver" :from="csiPods" />
+      <DataTable v-if="!csiPods.missing.value" label="CSI driver pods" :columns="podColumns" :rows="csiPods.items.value" :row-key="(p) => p.metadata.uid" filterable filter-placeholder="Filter pods" :default-sort="{ key: 'node', dir: 'asc' }" :loading="csiPods.loading.value" empty-text="No ceph-csi pods visible (looked for app=ceph-csi-rbd and app=ceph-csi-cephfs)">
         <template #cell-ready="{ row, value }"><span :class="row.status?.phase === 'Running' && String(value).split('/')[0] === String(value).split('/')[1] ? 'text-ok' : 'text-bad'">{{ value }}</span></template>
         <template #cell-restarts="{ row, value }"><span :class="restartedRecently(row) && (value as number) >= 5 ? 'text-warn' : ''">{{ value }}</span></template>
         <template #cell-last="{ value }">{{ value ? `${age(value as string)} ago` : '—' }}</template>
+        <template #cell-age="{ value }">{{ age(value as number) }}</template>
       </DataTable>
     </section>
 
     <section>
-      <h3 class="panel-title mb-2 flex items-center gap-2"><Fa :icon="faServer" class="text-fg-muted" /> Disks on Ceph</h3>
-      <DataTable :columns="volumeColumns" :rows="cephPvs" :row-key="(pv) => pv.metadata.uid" filterable :default-sort="{ key: 'claim', dir: 'asc' }" empty-text="No persistent volumes on a Ceph driver">
+      <h2 class="panel-title mb-2 flex items-center gap-2"><Fa :icon="faServer" class="text-fg-muted" /> Disks on Ceph</h2>
+      <LoadState class="mb-2" what="the volumes" :from="pvs" />
+      <LoadState class="mb-2" what="where the volumes are attached" :from="attachments" />
+      <DataTable v-if="!pvs.missing.value" label="Disks on Ceph" :columns="volumeColumns" :rows="cephPvs" :row-key="(pv) => pv.metadata.uid" filterable filter-placeholder="Filter disks" :default-sort="{ key: 'claim', dir: 'asc' }" :loading="pvs.loading.value" empty-text="No persistent volumes on a Ceph driver">
         <template #cell-image="{ value }"><span class="mono text-xs">{{ value }}</span></template>
+        <template #cell-size="{ row }">{{ row.spec?.capacity?.storage ?? '—' }}</template>
         <template #cell-attached="{ value }">{{ value || '—' }}</template>
       </DataTable>
-      <p class="mt-1.5 text-xs text-fg-subtle">"Attached to" is the node the CSI driver has mapped the image on, from VolumeAttachments.</p>
+      <p class="mt-1.5 text-xs text-fg-muted">“Attached to” is the node the CSI driver has mapped the image on, from VolumeAttachments.</p>
     </section>
   </div>
 </template>

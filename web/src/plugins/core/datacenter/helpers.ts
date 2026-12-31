@@ -23,7 +23,7 @@ export interface Collection {
  * Watch a namespaced resource cluster-wide when the user may list it that
  * way, otherwise in every namespace they can reach.
  */
-export function useScopedWatch(apiVersion: () => string | null, group: string, resource: string): Collection {
+export function useScopedWatch(apiVersion: () => string | null, group: string, resource: string, labelSelector?: string): Collection {
   const inv = useInventory()
   const scope: ComputedRef<string[] | null | undefined> = computed(() => {
     const allowed = can({ verb: 'list', group, resource })
@@ -33,7 +33,7 @@ export function useScopedWatch(apiVersion: () => string | null, group: string, r
   const watched = useMultiWatch(
     () => {
       const version = apiVersion()
-      return version && scope.value !== undefined ? { apiVersion: version, resource } : null
+      return version && scope.value !== undefined ? { apiVersion: version, resource, labelSelector } : null
     },
     () => (scope.value === undefined ? [] : scope.value),
   )
