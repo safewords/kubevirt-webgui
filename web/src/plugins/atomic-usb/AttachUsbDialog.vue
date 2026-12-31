@@ -2,6 +2,8 @@
 /** Choose a device and a VM, and claim the one for the other. */
 import { computed, ref } from 'vue'
 import { faUsb } from '@fortawesome/free-brands-svg-icons'
+import Field from '@/components/ui/Field.vue'
+import LoadError from '@/components/ui/LoadError.vue'
 import Modal from '@/components/ui/Modal.vue'
 import Notice from '@/components/ui/Notice.vue'
 import type { KObject } from '@/api/types'
@@ -31,7 +33,14 @@ const targetVm = computed(() => {
   const [ns, name] = target.value.split('/')
   return inv.vms.find((v) => v.metadata.namespace === ns && v.metadata.name === name) ?? null
 })
+const passthrough = computed(() => !!targetVm.value?.spec?.template?.spec?.domain?.devices?.clientPassthrough)
+const claimProblem = computed(() => (claim.value.trim() && !isDnsLabel(claim.value.trim()) ? 'Lower case letters, digits and dashes, 63 at most.' : null))
 const vmNode = computed(() => (targetVm.value ? inv.vmiFor(targetVm.value)?.status?.nodeName : null))
+
+function choice({ status, ...d }: KObject): string {
+  const where = [status?.node ?? 'no node', status?.portPath && `port ${status.portPath}`].filter(Boolean).join(' ')
+  return `${deviceLabel(d)}, ${where}${status?.phase === 'Available' ? '' : ` (${status?.phase ?? 'not reported'})`}`
+}
 
 async function save() {
   const [namespace, vm] = target.value.split('/')
@@ -59,27 +68,26 @@ async function save() {
   <Modal title="Attach USB device" :icon="faUsb" width="540px" @close="emit('close')">
     <div class="space-y-3">
       <Notice v-if="error" kind="error">{{ error }}</Notice>
-      <div>
-        <label class="label">Device</label>
-        <select v-model="deviceName" class="input">
+      <LoadError v-if="usb.devicesError" what="the USB devices" :error="usb.devicesError" @retry="usb.retryDevices" />
+      <Field v-slot="field" label="Device">
+        <select v-bind="field" v-model="deviceName" class="input">
           <option value="" disabled>choose a device</option>
-          <option v-for="d in available" :key="d.metadata.uid" :value="d.metadata.name" :disabled="d.status?.phase !== 'Available'">
-            {{ deviceLabel(d) }} — {{ d.status?.node ?? 'no node' }} {{ d.status?.portPath ? `port ${d.status.portPath}` : '' }}{{ d.status?.phase !== 'Available' ? ` (${d.status?.phase})` : '' }}
-          </option>
+          <option v-for="d in available" :key="d.metadata.uid" :value="d.metadata.name" :disabled="d.status?.phase !== 'Available'">{{ choice(d) }}</option>
         </select>
-      </div>
-      <div>
-        <label class="label">Virtual machine</label>
-        <select v-model="target" class="input">
+      </Field>
+      <Field v-slot="field" label="Virtual machine">
+        <select v-bind="field" v-model="target" class="input">
           <option value="" disabled>choose a VM</option>
           <option v-for="v in vms" :key="v" :value="v">{{ v }}</option>
         </select>
-      </div>
-      <div>
-        <label class="label">Claim name (optional)</label>
-        <input v-model="claim" class="input mono" placeholder="generated from the VM and device" />
-      </div>
-      <label class="flex items-start gap-2" :class="canFollow ? '' : 'opacity-60'">
+      </Field>
+      <Notice v-if="targetVm && !passthrough" kind="warning">
+        USB redirection is off for {{ targetVm.metadata.name }}. The device stays reserved for it, and attaches once redirection is on. The machine's USB Devices panel turns it on.
+      </Notice>
+      <Field v-slot="field" label="Claim name (optional)" :error="claimProblem">
+        <input v-bind="field" v-model="claim" class="input mono" placeholder="generated from the VM and device" />
+      </Field>
+      <label class="flex items-start gap-2">
         <input v-model="follow" type="checkbox" class="mt-0.5 accent-[var(--accent)]" :disabled="!canFollow" />
         <span>
           Follow the device by serial number
@@ -87,12 +95,12 @@ async function save() {
         </span>
       </label>
       <Notice v-if="device && vmNode && device.status?.node && device.status.node !== vmNode" kind="info">
-        The device is on {{ device.status.node }} and the VM runs on {{ vmNode }}: USB traffic is forwarded over the pod network (unencrypted).
+        The device is on {{ device.status.node }} and {{ targetVm!.metadata.name }} runs on {{ vmNode }}: USB traffic is forwarded over the pod network (unencrypted).
       </Notice>
     </div>
     <template #footer>
-      <button class="btn" @click="emit('close')">Cancel</button>
-      <button class="btn btn-primary" :disabled="busy || !deviceName || !target || (!!claim.trim() && !isDnsLabel(claim.trim()))" @click="save">Attach</button>
+      <button type="button" class="btn" @click="emit('close')">Cancel</button>
+      <button type="button" class="btn btn-primary" :disabled="busy || !deviceName || !target || !!claimProblem" @click="save">Attach</button>
     </template>
   </Modal>
 </template>

@@ -1,0 +1,127 @@
+import type { Meta, StoryObj } from '@storybook/vue3-vite'
+import { expect, screen, waitFor, within } from 'storybook/test'
+import { NAMESPACE } from '@/test/fixtures/objects'
+import { usbGateway, usbObjects } from '@/test/fixtures/usb'
+import { calls, fail, theCluster } from '@/test/gateway'
+import { closed, dialog } from '@/test/story'
+import { realUser } from '../../../.storybook/kit/user.js'
+import AttachUsbDialog from './AttachUsbDialog.vue'
+
+const DEVICES = { apiVersion: 'atomicusb.safewords.io/v1alpha1', resource: 'usbdevices' }
+const drive = 'usb-1209-0002-0f1e2d3c'
+const adapter = 'usb-1209-0003-heron-1-4'
+const theDevice = (name: string) => usbObjects().find((o) => o.metadata.name === name)
+
+const meta = {
+  title: 'USB/AttachUsbDialog',
+  component: AttachUsbDialog as never,
+  render: dialog(AttachUsbDialog),
+  parameters: { app: { objects: usbObjects, gateway: usbGateway } },
+} satisfies Meta
+export default meta
+type Story = StoryObj
+
+const attach = () => within(screen.getByRole('dialog', { name: 'Attach USB device' })).getByRole('button', { name: 'Attach' })
+const device = () => screen.getByLabelText<HTMLSelectElement>('Device')
+const machine = () => screen.getByLabelText<HTMLSelectElement>('Virtual machine')
+
+/** Nothing chosen yet. A device that is taken is not offered, one that is unplugged cannot be chosen. */
+export const ChooseBoth: Story = {
+  async play() {
+    const user = await realUser()
+    await waitFor(() => expect(within(device()).getAllByRole('option')).toHaveLength(5))
+    await expect(within(device()).queryByRole('option', { name: /Serial radio/ })).toBeNull()
+    await expect(within(device()).getByRole('option', { name: /Licence key.*Unplugged/ })).toBeDisabled()
+    await expect(attach()).toBeDisabled()
+    await user.selectOptions(device(), drive)
+    await expect(attach()).toBeDisabled()
+    await user.selectOptions(machine(), `${NAMESPACE}/web-1`)
+    await expect(screen.getByText(/The device is on kestrel and web-1 runs on heron/)).toBeVisible()
+    await user.click(attach())
+    await waitFor(() => expect(closed).toHaveBeenCalledWith(true))
+    await expect(calls('usb.attach')).toEqual([{ namespace: NAMESPACE, vm: 'web-1', device: drive, follow: true }])
+    await expect(await screen.findByRole('dialog', { name: /Attach USB/ })).toBeVisible()
+  },
+}
+
+/** Opened from a device: pinned by name, because it has no serial. */
+export const NoSerial: Story = {
+  args: { device: theDevice(adapter) },
+  async play() {
+    const user = await realUser()
+    await waitFor(() => expect(device()).toHaveValue(adapter))
+    await expect(screen.getByRole('checkbox', { name: /Follow the device/ })).toBeDisabled()
+    await expect(screen.getByText(/no usable serial/)).toBeVisible()
+    await user.selectOptions(machine(), `${NAMESPACE}/web-1`)
+    await user.type(screen.getByLabelText('Claim name (optional)'), 'front-panel')
+    await user.click(attach())
+    await waitFor(() => expect(calls('usb.attach')).toEqual([{ namespace: NAMESPACE, vm: 'web-1', device: adapter, claim: 'front-panel', follow: false }]))
+  },
+}
+
+export const NotFollowed: Story = {
+  args: { device: theDevice(drive), namespace: NAMESPACE, vm: 'database' },
+  async play() {
+    const user = await realUser()
+    const follow = await screen.findByRole('checkbox', { name: /Follow the device/ })
+    await expect(follow).toBeChecked()
+    await user.click(follow)
+    await user.click(attach())
+    await waitFor(() => expect(calls('usb.attach')[0].follow).toBe(false))
+  },
+}
+
+export const WrongClaimName: Story = {
+  args: { device: theDevice(drive), namespace: NAMESPACE, vm: 'web-1' },
+  async play() {
+    const user = await realUser()
+    await waitFor(() => expect(attach()).toBeEnabled())
+    const name = screen.getByLabelText('Claim name (optional)')
+    await user.type(name, 'Front Panel')
+    await expect(await screen.findByText(/Lower case letters, digits and dashes/)).toBeVisible()
+    await expect(name).toBeInvalid()
+    await expect(attach()).toBeDisabled()
+    await user.clear(name)
+    await expect(attach()).toBeEnabled()
+  },
+}
+
+/** A VM without the setting takes the claim, and gets nothing until it is on. */
+export const RedirectionIsOff: Story = {
+  args: { device: theDevice(drive), namespace: NAMESPACE, vm: 'build-runner' },
+  async play() {
+    await expect(await screen.findByText(/USB redirection is off for build-runner/)).toBeVisible()
+    await expect(attach()).toBeEnabled()
+  },
+}
+
+export const Refused: Story = {
+  args: { device: theDevice(drive), namespace: NAMESPACE, vm: 'web-1' },
+  parameters: { app: { gateway: { 'usb.attach': fail(404, 'ExtensionUnavailable', 'atomic-usb is not available: this cluster does not serve atomicusb.safewords.io/v1alpha1/usbdeviceclaims') } } },
+  async play() {
+    const user = await realUser()
+    await waitFor(() => expect(attach()).toBeEnabled())
+    await user.click(attach())
+    await expect(await screen.findByText(/atomic-usb is not available/)).toBeVisible()
+    await expect(attach()).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(closed).toHaveBeenCalledWith(undefined))
+  },
+}
+
+/** The list of devices cannot be read. */
+export const NoDevices: Story = {
+  parameters: { app: { denied: ['list usbdevices'] } },
+  async play() {
+    await expect(await screen.findByText('You may not see the USB devices')).toBeVisible()
+    await expect(attach()).toBeDisabled()
+    const user = await realUser()
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(calls('watch').filter((c) => c.resource === 'usbdevices').length).toBeGreaterThan(1))
+  },
+}
+
+export const Phone: Story = {
+  globals: { viewport: { value: 'phone320' } },
+  args: { device: theDevice(drive), namespace: NAMESPACE, vm: 'web-1' },
+}

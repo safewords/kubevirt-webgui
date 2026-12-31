@@ -52,6 +52,7 @@ function detach(device: KObject) {
 
 <template>
   <DataTable
+    label="USB devices"
     :columns="columns"
     :rows="devices"
     :row-key="(d) => d.metadata.uid"
@@ -74,8 +75,8 @@ function detach(device: KObject) {
           @click.stop
         >{{ value }}</RouterLink>
         <span v-else class="text-fg-subtle">—</span>
-        <button v-if="row.status?.attachedTo" class="btn btn-sm btn-ghost ml-auto text-bad" :disabled="!canDetach(row.status.attachedTo.namespace)" @click.stop="detach(row)"><Fa :icon="faLinkSlash" /> Detach</button>
-        <button v-else-if="row.status?.phase === 'Available'" class="btn btn-sm ml-auto" @click.stop="attach(row)"><Fa :icon="faPlug" /> Attach</button>
+        <button v-if="row.status?.attachedTo" type="button" class="btn btn-sm btn-ghost ml-auto text-bad" :disabled="!canDetach(row.status.attachedTo.namespace)" @click.stop="detach(row)"><Fa :icon="faLinkSlash" /> Detach</button>
+        <button v-else-if="row.status?.phase === 'Available'" type="button" class="btn btn-sm ml-auto" @click.stop="attach(row)"><Fa :icon="faPlug" /> Attach</button>
       </span>
     </template>
   </DataTable>

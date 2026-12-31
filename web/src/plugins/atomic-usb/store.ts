@@ -34,8 +34,10 @@ export const useUsb = defineStore('atomic-usb', () => {
     claims,
     devicesSynced: devicesWatch.synced,
     devicesError: devicesWatch.error,
+    retryDevices: devicesWatch.retry,
     claimsSynced: claimsWatch.synced,
     claimsError: claimsWatch.error,
+    retryClaims: claimsWatch.retry,
   }
 })
 
@@ -54,7 +56,7 @@ export function deviceLabel(device: KObject): string {
 export async function detachClaim(claim: KObject) {
   const ok = await confirm({
     title: 'Detach USB device',
-    message: `Detach ${claim.status?.deviceName ?? claim.metadata.name} from ${claim.metadata.namespace}/${claim.spec?.vmName}? The claim is deleted and the device released.`,
+    message: `Detach ${claim.status?.deviceName ?? claim.metadata.name} from ${claim.metadata.namespace}/${claim.spec?.vmName}? The claim is deleted and the device is released. A running guest sees it unplugged.`,
     confirmText: 'Detach',
     danger: true,
   })

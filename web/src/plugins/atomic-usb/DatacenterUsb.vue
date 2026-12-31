@@ -5,7 +5,7 @@ import type { ObjectContext } from '@/plugins/registry'
 import type { KObject } from '@/api/types'
 import { openDialog } from '@/services/dialogs'
 import DataTable, { type Column } from '@/components/ui/DataTable.vue'
-import Notice from '@/components/ui/Notice.vue'
+import LoadError from '@/components/ui/LoadError.vue'
 import { age } from '@/util/format'
 import { routeTo } from '@/util/nav'
 import AttachUsbDialog from './AttachUsbDialog.vue'
@@ -50,17 +50,17 @@ const claimColumns: Column<KObject>[] = [
 
     <section>
       <div class="mb-2 flex items-center gap-2">
-        <h3 class="panel-title">USB devices</h3>
-        <button class="btn btn-sm btn-primary ml-auto" @click="openDialog(AttachUsbDialog, {})"><Fa :icon="faPlus" /> Attach device to VM</button>
+        <h2 class="panel-title">USB devices</h2>
+        <button type="button" class="btn btn-sm btn-primary ml-auto" @click="openDialog(AttachUsbDialog, {})"><Fa :icon="faPlus" /> Attach device to VM</button>
       </div>
-      <Notice v-if="usb.devicesError" kind="warning">{{ usb.devicesError.message }}</Notice>
+      <LoadError v-if="usb.devicesError" what="the USB devices" :error="usb.devicesError" @retry="usb.retryDevices" />
       <UsbDevicesTable v-else :devices="usb.devices" :loading="!usb.devicesSynced" />
     </section>
 
     <section>
-      <h3 class="panel-title mb-2">Claims</h3>
-      <Notice v-if="usb.claimsError" kind="warning">{{ usb.claimsError.message }}</Notice>
-      <DataTable v-else :columns="claimColumns" :rows="usb.claims" :row-key="(c) => c.metadata.uid" filterable :loading="!usb.claimsSynced" empty-text="No UsbDeviceClaims">
+      <h2 class="panel-title mb-2">Claims</h2>
+      <LoadError v-if="usb.claimsError" what="the USB claims" :error="usb.claimsError" @retry="usb.retryClaims" />
+      <DataTable v-else label="USB claims" :columns="claimColumns" :rows="usb.claims" :row-key="(c) => c.metadata.uid" filterable :loading="!usb.claimsSynced" empty-text="No UsbDeviceClaims">
         <template #cell-vm="{ row, value }">
           <RouterLink class="text-accent hover:underline" :to="routeTo({ kind: 'vm', name: value as string, namespace: row.metadata.namespace }, 'usb')" @click.stop>{{ value }}</RouterLink>
         </template>
@@ -70,7 +70,7 @@ const claimColumns: Column<KObject>[] = [
         <template #cell-age="{ row, value }">
           <span class="flex items-center gap-2">
             <span class="text-fg-muted">{{ value }}</span>
-            <button class="btn btn-sm btn-ghost ml-auto text-bad" @click.stop="detachClaim(row)"><Fa :icon="faLinkSlash" /> Detach</button>
+            <button type="button" class="btn btn-sm btn-ghost ml-auto text-bad" @click.stop="detachClaim(row)"><Fa :icon="faLinkSlash" /> Detach</button>
           </span>
         </template>
       </DataTable>

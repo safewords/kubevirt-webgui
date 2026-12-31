@@ -8,8 +8,9 @@ import { k8s } from '@/api/k8s'
 import { can } from '@/stores/access'
 import { confirm, run } from '@/services/dialogs'
 import DataTable, { type Column } from '@/components/ui/DataTable.vue'
+import LoadError from '@/components/ui/LoadError.vue'
 import Notice from '@/components/ui/Notice.vue'
-import { useUsb, deviceLabel } from './store'
+import { useUsb, detachClaim, deviceLabel } from './store'
 
 const props = defineProps<{ ctx: ObjectContext }>()
 const usb = useUsb()
@@ -66,11 +67,6 @@ async function attach(device: KObject) {
   })
   if (ok) await run('Attach USB device', () => gateway.call('usb.attach', { namespace: props.ctx.namespace, vm: props.ctx.name, device: device.metadata.name }), { openLog: true })
 }
-
-async function detach(claim: KObject) {
-  const ok = await confirm({ title: 'Detach USB device', message: `Detach ${claim.status?.deviceName ?? claim.metadata.name} from ${props.ctx.name}?`, confirmText: 'Detach', danger: true })
-  if (ok) await run('Detach USB device', () => gateway.call('usb.detach', { namespace: props.ctx.namespace, claim: claim.metadata.name }))
-}
 </script>
 
 <template>
@@ -78,28 +74,29 @@ async function detach(claim: KObject) {
     <Notice v-if="ctx.object && !passthrough" kind="warning" title="USB redirection is not enabled on this VM">
       <div class="flex flex-wrap items-center gap-3">
         <span>atomic-usb needs <code class="mono">spec.template.spec.domain.devices.clientPassthrough</code>; claims for this VM wait in <code class="mono">VMNotConfigured</code> until it is set.</span>
-        <button class="btn btn-sm btn-primary" :disabled="!canPatch" @click="enablePassthrough"><Fa :icon="faToggleOn" /> Enable</button>
+        <button type="button" class="btn btn-sm btn-primary" :disabled="!canPatch" @click="enablePassthrough"><Fa :icon="faToggleOn" /> Enable</button>
       </div>
     </Notice>
     <Notice v-else-if="needsRestart" kind="info">USB redirection is enabled in the definition but the running instance predates it. Restart the VM to attach devices.</Notice>
 
     <section>
-      <h3 class="panel-title mb-2">Attached to this VM</h3>
-      <DataTable :columns="claimColumns" :rows="mine" :row-key="(c) => c.metadata.uid" empty-text="No USB devices are claimed for this VM">
+      <h2 class="panel-title mb-2">Attached to this VM</h2>
+      <DataTable label="USB devices of this VM" :columns="claimColumns" :rows="mine" :row-key="(c) => c.metadata.uid" empty-text="No USB devices are claimed for this VM">
         <template #cell-phase="{ value }"><span :class="value === 'Attached' ? 'text-ok' : 'text-warn'">{{ value ?? 'Pending' }}</span></template>
         <template #cell-message="{ row, value }">
           <span class="flex items-center gap-2">
             <span class="truncate text-fg-muted">{{ value }}</span>
-            <button class="btn btn-sm btn-danger ml-auto" @click.stop="detach(row)"><Fa :icon="faLinkSlash" /> Detach</button>
+            <button type="button" class="btn btn-sm btn-danger ml-auto" @click.stop="detachClaim(row)"><Fa :icon="faLinkSlash" /> Detach</button>
           </span>
         </template>
       </DataTable>
     </section>
     <section>
-      <h3 class="panel-title mb-2">Devices in the cluster</h3>
-      <Notice v-if="usb.devicesError" kind="warning">{{ usb.devicesError.message }}</Notice>
+      <h2 class="panel-title mb-2">Devices in the cluster</h2>
+      <LoadError v-if="usb.devicesError" what="the USB devices" :error="usb.devicesError" @retry="usb.retryDevices" />
       <DataTable
         v-else
+        label="USB devices in the cluster"
         :columns="deviceColumns"
         :rows="usb.devices"
         :row-key="(d) => d.metadata.uid"
@@ -114,7 +111,7 @@ async function detach(claim: KObject) {
         <template #cell-claim="{ row, value }">
           <span class="flex items-center gap-2">
             <span class="text-fg-muted">{{ value }}</span>
-            <button v-if="!row.status?.attachedTo && row.status?.phase === 'Available'" class="btn btn-sm ml-auto" :disabled="!passthrough" @click.stop="attach(row)"><Fa :icon="faPlug" /> Attach</button>
+            <button v-if="!row.status?.attachedTo && row.status?.phase === 'Available'" type="button" class="btn btn-sm ml-auto" :disabled="!passthrough" @click.stop="attach(row)"><Fa :icon="faPlug" /> Attach</button>
           </span>
         </template>
       </DataTable>
