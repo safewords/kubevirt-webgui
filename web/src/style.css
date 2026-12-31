@@ -15,19 +15,26 @@
   --line-strong: #b9c2cd;
   --fg: #1d2530;
   --fg-muted: #5b6776;
-  --fg-subtle: #8591a0;
+  --fg-subtle: #616a75;
   --accent: #e57000;
-  --accent-strong: #c75f00;
+  --accent-strong: #f28a1f;
   --accent-soft: #fff1e3;
-  --accent-fg: #ffffff;
+  --accent-fg: #1d2530;
   --ok: #16a34a;
   --warn: #d97706;
   --bad: #dc2626;
+  --bad-fg: #ffffff;
   --info: #2563eb;
   --selection: #fde6cf;
   --chart-1: #e57000;
   --chart-2: #2f7fd1;
   --chart-grid: #e3e8ee;
+  /* The same colours as text: dark enough to read on every surface (4.5:1). */
+  --accent-text: #a55100;
+  --ok-text: #0e6a30;
+  --warn-text: #8b4c04;
+  --bad-text: #a71d1d;
+  --info-text: #1e50be;
 }
 
 .dark {
@@ -39,7 +46,7 @@
   --line-strong: #454d58;
   --fg: #e3e7ec;
   --fg-muted: #a1aab5;
-  --fg-subtle: #737d8a;
+  --fg-subtle: #969ea7;
   --accent: #f28a1f;
   --accent-strong: #ff9e3d;
   --accent-soft: #3a2a19;
@@ -47,11 +54,17 @@
   --ok: #3fb950;
   --warn: #e3a008;
   --bad: #f85149;
+  --bad-fg: #16181b;
   --info: #58a6ff;
   --selection: #43301c;
   --chart-1: #f28a1f;
   --chart-2: #58a6ff;
   --chart-grid: #2c3139;
+  --accent-text: #f28a1f;
+  --ok-text: #67c875;
+  --warn-text: #e7ac28;
+  --bad-text: #fa8a85;
+  --info-text: #7bb9ff;
 }
 
 @theme inline {
@@ -71,8 +84,14 @@
   --color-ok: var(--ok);
   --color-warn: var(--warn);
   --color-bad: var(--bad);
+  --color-bad-fg: var(--bad-fg);
   --color-info: var(--info);
   --color-selection: var(--selection);
+  --text-color-accent: var(--accent-text);
+  --text-color-ok: var(--ok-text);
+  --text-color-warn: var(--warn-text);
+  --text-color-bad: var(--bad-text);
+  --text-color-info: var(--info-text);
   --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, "SFMono-Regular", Consolas, monospace;
 }
@@ -94,22 +113,43 @@ body {
   scrollbar-color: var(--line-strong) transparent;
 }
 
+/* A keyboard user always sees where they are. */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+/* Focus is put here to say "you are here", not to be operated. */
+[tabindex="-1"]:focus {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
 ::selection {
   background: var(--selection);
 }
 
 @layer components {
   .btn {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-md border border-line bg-surface-2 px-2.5 h-7 text-[13px] font-medium text-fg whitespace-nowrap select-none transition-colors hover:bg-surface-3 hover:border-line-strong focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-45 disabled:pointer-events-none;
+    @apply inline-flex items-center justify-center gap-1.5 rounded-md border border-line bg-surface-2 px-2.5 h-7 text-[13px] font-medium text-fg whitespace-nowrap select-none transition-colors enabled:hover:bg-surface-3 enabled:hover:border-line-strong [a&]:hover:bg-surface-3 focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-45;
   }
   .btn-primary {
-    @apply border-accent bg-accent text-accent-fg hover:bg-accent-strong hover:border-accent-strong;
+    @apply border-accent bg-accent text-accent-fg enabled:hover:bg-accent-strong enabled:hover:border-accent-strong;
   }
   .btn-danger {
-    @apply border-bad/60 text-bad hover:bg-bad hover:text-white hover:border-bad;
+    @apply border-bad/60 text-bad enabled:hover:bg-bad enabled:hover:text-bad-fg enabled:hover:border-bad;
   }
   .btn-ghost {
-    @apply border-transparent bg-transparent hover:bg-surface-3 hover:border-transparent;
+    @apply border-transparent bg-transparent enabled:hover:bg-surface-3 enabled:hover:border-transparent;
   }
   .btn-sm {
     @apply h-6 px-2 text-xs;
@@ -143,6 +183,9 @@ body {
   }
   .table-dense tbody tr {
     @apply hover:bg-surface-2;
+  }
+  .row-button {
+    @apply inline-flex min-h-6 max-w-full cursor-pointer items-center gap-1.5 text-left font-medium hover:underline;
   }
   .table-dense tbody tr.selected {
     @apply bg-selection;
