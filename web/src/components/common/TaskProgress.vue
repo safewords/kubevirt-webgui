@@ -19,19 +19,19 @@ const figures = computed(() => {
 </script>
 
 <template>
-  <div v-if="compact" class="flex min-w-0 items-center gap-2" :title="[progress.detail, figures].filter(Boolean).join(' — ')">
-    <ProgressBar :value="fraction" size="sm" class="w-20 shrink-0" />
+  <div v-if="compact" class="flex min-w-0 items-center gap-2" :title="[progress.detail, figures].filter(Boolean).join(': ')">
+    <ProgressBar :value="fraction" size="sm" :label="progress.detail" class="w-20 shrink-0" />
     <span class="tabular-nums">{{ fraction === null ? amount(progress.done) : `${Math.floor(fraction * 100)}%` }}</span>
     <span class="truncate text-fg-muted">{{ progress.rate && progress.unit === 'bytes' ? `${bytes(progress.rate)}/s` : progress.detail }}</span>
   </div>
   <div v-else class="space-y-1">
-    <div class="flex items-baseline justify-between gap-3 text-[12px]">
-      <span class="truncate text-fg-muted">{{ progress.detail }}</span>
-      <span class="shrink-0 tabular-nums">
+    <div class="flex flex-wrap items-baseline justify-between gap-x-3 text-[12px]">
+      <span class="min-w-0 break-words text-fg-muted">{{ progress.detail }}</span>
+      <span class="tabular-nums">
         <span v-if="fraction !== null" class="mr-1.5 font-semibold">{{ Math.floor(fraction * 100) }}%</span>
         <span class="text-fg-muted">{{ figures }}</span>
       </span>
     </div>
-    <ProgressBar :value="fraction" />
+    <ProgressBar :value="fraction" :label="progress.detail" />
   </div>
 </template>
