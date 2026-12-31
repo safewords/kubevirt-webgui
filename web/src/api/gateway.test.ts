@@ -294,3 +294,28 @@ describe('a connection that has gone silent', () => {
     expect(sockets).toHaveLength(2)
   })
 })
+
+it('connects again when the session gave no answer, and asks for nothing without it', async () => {
+  gateway.onOpen = vi.fn().mockRejectedValueOnce({ code: 'Timeout' }).mockResolvedValue(undefined)
+  gateway.subscribe('tasks', {}, () => {})
+  await open()
+  expect(sent()).toEqual([])
+  expect(gateway.state.value).toBe('closed')
+  await vi.advanceTimersByTimeAsync(500)
+  socket().receive(hello)
+  await settle()
+  expect(sent().map((f) => f.topic)).toEqual(['tasks'])
+})
+
+it('can be told to connect afresh, at once', async () => {
+  await open()
+  const sub = gateway.subscribe('tasks', {}, () => {})
+  gateway.reconnect()
+  expect(sockets).toHaveLength(2)
+  await settle()
+  socket().receive(hello)
+  await settle()
+  expect(sent().map((f) => f.id)).toEqual([sub.id])
+  await vi.advanceTimersByTimeAsync(500)
+  expect(sockets).toHaveLength(2)
+})

@@ -86,7 +86,7 @@ class Gateway {
   private pingTimer: ReturnType<typeof setInterval> | undefined
   private helloWaiters: Array<(hello: Hello) => void> = []
 
-  /** Runs after every (re)connection, before queued frames are flushed. */
+  /** Runs after every (re)connection, before queued frames are flushed. If it throws, the connection is made again. */
   onOpen: (() => Promise<void>) | null = null
   /** The server reports the session has expired. */
   onSessionExpired: (() => void) | null = null
@@ -135,6 +135,12 @@ class Gateway {
     socket.close()
   }
 
+  /** Start over on a new connection: the session is resumed and every subscription made again. */
+  reconnect() {
+    this.abandon()
+    this.connect()
+  }
+
   private scheduleReconnect() {
     if (this.reconnectTimer) return
     const delay = Math.min(15000, 500 * 2 ** Math.min(this.attempts, 5))
@@ -169,7 +175,8 @@ class Gateway {
         try {
           await this.onOpen?.()
         } catch {
-          /* the session store reports its own failures */
+          // Whether there is a session is not known. Try again from the start.
+          if (this.socket === socket) this.abandon()
         }
         // Lost meanwhile: what waits is for the connection that follows.
         if (this.socket !== socket) return
