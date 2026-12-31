@@ -45,11 +45,12 @@ export function age(timestamp: string | number | null | undefined, now = Date.no
   if (!timestamp) return '—'
   const t = typeof timestamp === 'number' ? timestamp : Date.parse(timestamp)
   if (!Number.isFinite(t)) return '—'
-  return duration(Math.max(0, now - t))
+  return duration(now - t)
 }
 
 export function duration(ms: number): string {
-  const s = Math.floor(ms / 1000)
+  if (!Number.isFinite(ms)) return '—'
+  const s = Math.floor(Math.max(0, ms) / 1000)
   if (s < 60) return `${s}s`
   const m = Math.floor(s / 60)
   if (m < 60) return `${m}m${s % 60 ? ` ${s % 60}s` : ''}`

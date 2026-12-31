@@ -78,6 +78,11 @@ describe('duration and age', () => {
     [D, '1d'],
     [400 * D + 3 * H, '400d 3h'],
   ])('%d ms is %s', (ms, text) => expect(duration(ms)).toBe(text))
+  it('is unknown rather than NaN, and never negative', () => {
+    expect(duration(NaN)).toBe('—')
+    expect(duration(Infinity)).toBe('—')
+    expect(duration(-1500)).toBe('0s')
+  })
   it('counts from a timestamp of either kind', () => {
     const now = Date.parse('2026-03-01T12:00:00Z')
     expect(age('2026-03-01T11:00:00Z', now)).toBe('1h')
