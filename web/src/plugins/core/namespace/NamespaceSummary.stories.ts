@@ -49,6 +49,17 @@ export const Empty: Story = {
   },
 }
 
+/** Nothing here is known yet, so nothing here is zero. */
+export const Loading: Story = {
+  parameters: { app: { gateway: { 'watch virtualmachines': never } } },
+  async play({ canvas }) {
+    await waitFor(() => expect(card(canvas, 'Virtual machines')).toHaveTextContent('…'))
+    await expect(card(canvas, 'Virtual machines')).not.toHaveTextContent('0')
+    await expect(canvas.getAllByText('Loading…').length).toBeGreaterThan(0)
+    await expect(canvas.queryByText('No virtual machines in this namespace')).toBeNull()
+  },
+}
+
 /** Somebody deleted it: what it waits for is on the page, as the server puts it. */
 export const Terminating: Story = {
   parameters: {

@@ -5,6 +5,7 @@ import { faDesktop, faMicrochip, faMemory, faHardDrive } from '@fortawesome/free
 import type { ObjectContext } from '@/plugins/registry'
 import type { KObject } from '@/api/types'
 import { useInventory } from '@/plugins/core/inventory'
+import { can } from '@/stores/access'
 import DataTable, { type Column } from '@/components/ui/DataTable.vue'
 import Notice from '@/components/ui/Notice.vue'
 import StateBadge from '@/components/ui/StateBadge.vue'
@@ -18,6 +19,9 @@ const router = useRouter()
 
 const vms = computed(() => inv.vms.filter((v) => v.metadata.namespace === props.ctx.name))
 const disks = computed(() => inv.pvcs.filter((p) => p.metadata.namespace === props.ctx.name))
+/** Before the machines have been read, "none" means nothing. */
+const loaded = computed(() => can({ verb: 'list', group: 'kubevirt.io', resource: 'virtualmachines' }) !== undefined && inv.synced)
+const known = (value: string | number) => (loaded.value ? value : '…')
 
 const deleting = computed(() => props.ctx.object?.status?.phase === 'Terminating')
 /** What the namespace controller says it still waits for. */
@@ -78,28 +82,28 @@ const diskColumns: Column<KObject>[] = [
     <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <div class="card p-3">
         <div class="flex items-center gap-2 text-fg-muted"><Fa :icon="faDesktop" /> Virtual machines</div>
-        <div class="mt-1 text-xl font-semibold tabular-nums">{{ vms.length }}</div>
-        <div class="text-xs text-fg-muted">{{ totals.running }} running · {{ vms.length - totals.running }} not running</div>
+        <div class="mt-1 text-xl font-semibold tabular-nums">{{ known(vms.length) }}</div>
+        <div class="text-xs text-fg-muted">{{ known(totals.running) }} running · {{ known(vms.length - totals.running) }} not running</div>
       </div>
       <div class="card p-3">
         <div class="flex items-center gap-2 text-fg-muted"><Fa :icon="faMicrochip" /> vCPU</div>
-        <div class="mt-1 text-xl font-semibold tabular-nums">{{ totals.cpu }}</div>
-        <div class="text-xs text-fg-muted">{{ totals.runningCpu }} allocated to running guests</div>
+        <div class="mt-1 text-xl font-semibold tabular-nums">{{ known(totals.cpu) }}</div>
+        <div class="text-xs text-fg-muted">{{ known(totals.runningCpu) }} allocated to running guests</div>
       </div>
       <div class="card p-3">
         <div class="flex items-center gap-2 text-fg-muted"><Fa :icon="faMemory" /> Memory</div>
-        <div class="mt-1 text-xl font-semibold tabular-nums">{{ bytes(totals.memory) }}</div>
-        <div class="text-xs text-fg-muted">{{ bytes(totals.runningMemory) }} allocated to running guests</div>
+        <div class="mt-1 text-xl font-semibold tabular-nums">{{ known(bytes(totals.memory)) }}</div>
+        <div class="text-xs text-fg-muted">{{ known(bytes(totals.runningMemory)) }} allocated to running guests</div>
       </div>
       <div class="card p-3">
         <div class="flex items-center gap-2 text-fg-muted"><Fa :icon="faHardDrive" /> Disk capacity</div>
-        <div class="mt-1 text-xl font-semibold tabular-nums">{{ bytes(totals.storage) }}</div>
-        <div class="text-xs text-fg-muted">{{ disks.length }} persistent volume claim{{ disks.length === 1 ? '' : 's' }}</div>
+        <div class="mt-1 text-xl font-semibold tabular-nums">{{ known(bytes(totals.storage)) }}</div>
+        <div class="text-xs text-fg-muted">{{ known(disks.length) }} persistent volume claim{{ disks.length === 1 ? '' : 's' }}</div>
       </div>
     </div>
     <section>
       <h2 class="panel-title mb-2">Virtual machines</h2>
-      <DataTable label="Virtual machines" :columns="vmColumns" :rows="vms" :row-key="(v) => v.metadata.uid" filterable empty-text="No virtual machines in this namespace" @activate="(v) => router.push(routeTo({ kind: 'vm', name: v.metadata.name, namespace: v.metadata.namespace }))">
+      <DataTable label="Virtual machines" :columns="vmColumns" :rows="vms" :row-key="(v) => v.metadata.uid" filterable :loading="!loaded" empty-text="No virtual machines in this namespace" @activate="(v) => router.push(routeTo({ kind: 'vm', name: v.metadata.name, namespace: v.metadata.namespace }))">
         <template #cell-status="{ value }"><StateBadge :state="value as string" /></template>
         <template #cell-memory="{ value }">{{ bytes(value as number) }}</template>
         <template #cell-age="{ row }">{{ age(row.metadata.creationTimestamp) }}</template>
@@ -107,7 +111,7 @@ const diskColumns: Column<KObject>[] = [
     </section>
     <section>
       <h2 class="panel-title mb-2">Persistent volume claims</h2>
-      <DataTable label="Persistent volume claims" :columns="diskColumns" :rows="disks" :row-key="(p) => p.metadata.uid" filterable empty-text="No disks in this namespace" @activate="(p) => router.push(routeTo({ kind: 'disk', name: p.metadata.name, namespace: p.metadata.namespace }))">
+      <DataTable label="Persistent volume claims" :columns="diskColumns" :rows="disks" :row-key="(p) => p.metadata.uid" filterable :loading="!loaded" empty-text="No disks in this namespace" @activate="(p) => router.push(routeTo({ kind: 'disk', name: p.metadata.name, namespace: p.metadata.namespace }))">
         <template #cell-size="{ value }">{{ bytes(value as number) }}</template>
         <template #cell-age="{ row }">{{ age(row.metadata.creationTimestamp) }}</template>
       </DataTable>
