@@ -27,6 +27,17 @@ const error = ref<string | null>(null)
 
 const available = computed(() => usb.devices.filter((d) => !d.status?.attachedTo || d.metadata.name === deviceName.value))
 const device = computed(() => usb.devices.find((d) => d.metadata.name === deviceName.value) ?? props.device ?? null)
+/** What became of the chosen device while the dialog was open. */
+const deviceProblem = computed(() => {
+  if (!deviceName.value || !usb.devicesSynced || usb.devicesError) return null
+  const live = usb.devices.find((d) => d.metadata.name === deviceName.value)
+  if (!live) return `${deviceName.value} is no longer in the cluster. Choose another device.`
+  const holder = live.status?.attachedTo
+  if (holder) return `This device is now attached to ${holder.namespace}/${holder.vmName}. Choose another device.`
+  if (live.status?.phase === 'Unplugged') return 'This device is unplugged. Plug it in, or choose another one.'
+  if (live.status?.phase !== 'Available') return 'Its node has stopped reporting this device. Choose another one, or wait for the node.'
+  return null
+})
 const vms = computed(() => inv.vms.map((v) => `${v.metadata.namespace}/${v.metadata.name}`))
 const canFollow = computed(() => !!device.value?.spec?.serial && String(device.value?.spec?.identity ?? '').startsWith('Serial'))
 const targetVm = computed(() => {
@@ -69,7 +80,7 @@ async function save() {
     <div class="space-y-3">
       <Notice v-if="error" kind="error">{{ error }}</Notice>
       <LoadError v-if="usb.devicesError" what="the USB devices" :error="usb.devicesError" @retry="usb.retryDevices" />
-      <Field v-slot="field" label="Device">
+      <Field v-slot="field" label="Device" :error="deviceProblem">
         <select v-bind="field" v-model="deviceName" class="input">
           <option value="" disabled>choose a device</option>
           <option v-for="d in available" :key="d.metadata.uid" :value="d.metadata.name" :disabled="d.status?.phase !== 'Available'">{{ choice(d) }}</option>
@@ -100,7 +111,7 @@ async function save() {
     </div>
     <template #footer>
       <button type="button" class="btn" @click="emit('close')">Cancel</button>
-      <button type="button" class="btn btn-primary" :disabled="busy || !deviceName || !target || !!claimProblem" @click="save">Attach</button>
+      <button type="button" class="btn btn-primary" :disabled="busy || !deviceName || !!deviceProblem || !target || !!claimProblem" @click="save">Attach</button>
     </template>
   </Modal>
 </template>

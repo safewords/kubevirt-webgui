@@ -95,6 +95,50 @@ export const RedirectionIsOff: Story = {
   },
 }
 
+/** Somebody pulls it out, the node forgets it, and the dialog is still open. */
+export const DeviceVanishes: Story = {
+  args: { device: theDevice(drive), namespace: NAMESPACE, vm: 'web-1' },
+  async play() {
+    await waitFor(() => expect(attach()).toBeEnabled())
+    theCluster().delete({ ...DEVICES, name: drive })
+    await expect(await screen.findByText(/no longer in the cluster/)).toBeVisible()
+    await expect(attach()).toBeDisabled()
+    const user = await realUser()
+    await user.selectOptions(device(), adapter)
+    await expect(attach()).toBeEnabled()
+  },
+}
+
+export const DeviceIsUnplugged: Story = {
+  args: { device: theDevice(drive), namespace: NAMESPACE, vm: 'web-1' },
+  async play() {
+    await waitFor(() => expect(attach()).toBeEnabled())
+    theCluster().change({ ...DEVICES, name: drive }, { status: { phase: 'Unplugged' } })
+    await expect(await screen.findByText(/is unplugged/i)).toBeVisible()
+    await expect(attach()).toBeDisabled()
+  },
+}
+
+export const DeviceIsLost: Story = {
+  args: { device: theDevice(drive), namespace: NAMESPACE, vm: 'web-1' },
+  async play() {
+    await waitFor(() => expect(attach()).toBeEnabled())
+    theCluster().change({ ...DEVICES, name: drive }, { status: { phase: 'Lost' } })
+    await expect(await screen.findByText(/stopped reporting this device/)).toBeVisible()
+    await expect(attach()).toBeDisabled()
+  },
+}
+
+export const DeviceIsTaken: Story = {
+  args: { device: theDevice(drive), namespace: NAMESPACE, vm: 'web-1' },
+  async play() {
+    await waitFor(() => expect(attach()).toBeEnabled())
+    theCluster().change({ ...DEVICES, name: drive }, { status: { attachedTo: { namespace: 'lab', vmName: 'windows-lab', claim: 'drive', claimUid: 'x', since: '2026-01-01T00:00:00Z' } } })
+    await expect(await screen.findByText(/now attached to lab\/windows-lab/)).toBeVisible()
+    await expect(attach()).toBeDisabled()
+  },
+}
+
 export const Refused: Story = {
   args: { device: theDevice(drive), namespace: NAMESPACE, vm: 'web-1' },
   parameters: { app: { gateway: { 'usb.attach': fail(404, 'ExtensionUnavailable', 'atomic-usb is not available: this cluster does not serve atomicusb.safewords.io/v1alpha1/usbdeviceclaims') } } },
