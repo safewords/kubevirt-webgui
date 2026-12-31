@@ -136,15 +136,16 @@ it('grows a disk, from the size already asked for', async () => {
 })
 
 it('leaves a VM without network once its last device is removed', async () => {
-  await machine({ domain: { devices: { interfaces: [{ name: 'default' }, { name: 'lan' }] } }, networks: [{ name: 'default', pod: {} }, { name: 'lan', multus: { networkName: 'vlan-20' } }] })
-  for (const [name, left] of [['lan', undefined], ['default', false]] as const) {
+  const lan = [{ name: 'lan', multus: { networkName: 'vlan-20' } }]
+  for (const [name, others, left] of [['default', lan, undefined], ['default', [], false]] as const) {
+    await machine({ domain: { devices: { interfaces: [{ name: 'default' }, ...others.map(({ name }) => ({ name }))] } }, networks: [{ name: 'default', pod: {} }, ...others] })
     const removed = hardware.removeNic(ctx, name)
     await vi.waitFor(() => expect(dialogState.stack[0]?.props.title).toBe(`Remove network device ${name} from app`))
     answer()
     await removed
     expect(spec().domain.devices.autoattachPodInterface).toBe(left)
+    expect(spec().networks).toEqual(others)
   }
-  expect(spec().networks).toEqual([])
 })
 
 it('switches on a TPM that is written down but off', async () => {
