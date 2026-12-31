@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref, watch } from 'vue'
+import { onScopeDispose, ref, watch } from 'vue'
 
 const KEY = 'kve.ui'
 
@@ -11,27 +11,26 @@ interface Persisted {
   taskPanelOpen: boolean
   expanded: string[]
   collapsed: string[]
-  namespaceFilter: string
   extraNamespaces: string[]
 }
 
-const defaults: Persisted = {
+const defaults = (): Persisted => ({
   theme: 'dark',
   treeView: 'server',
   treeWidth: 280,
   taskPanelHeight: 200,
-  taskPanelOpen: true,
+  // On a phone the tasks would take the room of the page.
+  taskPanelOpen: !matchMedia('(max-width: 767px)').matches,
   expanded: [],
   collapsed: [],
-  namespaceFilter: '',
   extraNamespaces: [],
-}
+})
 
 function load(): Persisted {
   try {
-    return { ...defaults, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }
+    return { ...defaults(), ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }
   } catch {
-    return { ...defaults }
+    return defaults()
   }
 }
 
@@ -45,19 +44,19 @@ export const useUi = defineStore('ui', () => {
   const taskPanelOpen = ref(saved.taskPanelOpen)
   const expanded = ref(new Set(saved.expanded))
   const collapsed = ref(new Set(saved.collapsed))
-  const namespaceFilter = ref(saved.namespaceFilter)
   const extraNamespaces = ref<string[]>(saved.extraNamespaces)
-  const search = ref('')
 
+  const system = matchMedia('(prefers-color-scheme: dark)')
   function applyTheme() {
-    const dark = theme.value === 'dark' || (theme.value === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
+    const dark = theme.value === 'dark' || (theme.value === 'system' && system.matches)
     document.documentElement.classList.toggle('dark', dark)
   }
   applyTheme()
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme)
+  system.addEventListener('change', applyTheme)
+  onScopeDispose(() => system.removeEventListener('change', applyTheme))
 
   watch(
-    [theme, treeView, treeWidth, taskPanelHeight, taskPanelOpen, expanded, collapsed, namespaceFilter, extraNamespaces],
+    [theme, treeView, treeWidth, taskPanelHeight, taskPanelOpen, expanded, collapsed, extraNamespaces],
     () => {
       applyTheme()
       try {
@@ -71,7 +70,6 @@ export const useUi = defineStore('ui', () => {
             taskPanelOpen: taskPanelOpen.value,
             expanded: [...expanded.value],
             collapsed: [...collapsed.value],
-            namespaceFilter: namespaceFilter.value,
             extraNamespaces: extraNamespaces.value,
           } satisfies Persisted),
         )
@@ -102,5 +100,5 @@ export const useUi = defineStore('ui', () => {
     }
   }
 
-  return { theme, treeView, treeWidth, taskPanelHeight, taskPanelOpen, expanded, collapsed, namespaceFilter, extraNamespaces, search, isOpen, toggle }
+  return { theme, treeView, treeWidth, taskPanelHeight, taskPanelOpen, expanded, collapsed, extraNamespaces, isOpen, toggle }
 })
