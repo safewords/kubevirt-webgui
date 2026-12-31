@@ -78,7 +78,7 @@ async function submit() {
   <div class="flex min-h-full items-center justify-center bg-surface-0 p-4">
     <div class="w-full max-w-[460px]">
       <div class="mb-5 flex items-center justify-center gap-3">
-        <img src="/favicon.svg" class="size-10" alt="" />
+        <img src="@/assets/logo.svg" class="size-10" alt="" />
         <div>
           <div class="text-lg font-semibold">{{ session.hello?.server.product ?? 'kubevirt-webgui' }}</div>
           <div class="text-xs text-fg-muted">{{ session.hello?.server.cluster ?? 'connecting…' }}</div>

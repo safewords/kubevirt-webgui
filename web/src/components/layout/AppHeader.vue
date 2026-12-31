@@ -68,7 +68,7 @@ const connection = computed(() => {
 <template>
   <header class="flex h-11 shrink-0 items-center gap-3 border-b border-line bg-surface-1 px-3">
     <RouterLink :to="{ name: 'datacenter' }" class="flex items-center gap-2 pr-2">
-      <img src="/favicon.svg" class="size-6" alt="" />
+      <img src="@/assets/logo.svg" class="size-6" alt="" />
       <span class="text-[14px] font-semibold tracking-tight whitespace-nowrap">{{ session.hello?.server.product ?? 'kubevirt-webgui' }}</span>
       <span class="hidden text-xs whitespace-nowrap text-fg-subtle 2xl:inline">
         {{ cluster.kubevirtVersion ? `KubeVirt ${cluster.kubevirtVersion}` : '' }}

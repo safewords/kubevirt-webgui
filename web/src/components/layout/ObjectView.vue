@@ -3,12 +3,12 @@
  * One object on screen: its heading and toolbar, the panel menu down the
  * side, and the chosen panel. Everything but the frame comes from plugins.
  */
-import { computed, reactive, watch } from 'vue'
+import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { faCircleQuestion } from '@fortawesome/free-solid-svg-icons'
 import { registry, byOrder, type ActionDef, type ObjectContext, type PanelDef } from '@/plugins/registry'
 import { useCluster } from '@/stores/cluster'
-import { useObject, useWatch } from '@/stores/watch'
+import { useObjectContext } from './objectContext'
 import { can } from '@/stores/access'
 import { routeTo } from '@/util/nav'
 import DropdownMenu, { type MenuItem } from '@/components/ui/DropdownMenu.vue'
@@ -18,43 +18,7 @@ const props = defineProps<{ kind: string; name?: string; namespace?: string; pan
 const router = useRouter()
 const cluster = useCluster()
 
-const kind = computed(() => registry.kinds[props.kind])
-const ref_ = computed(() => ({ name: props.name ?? '', namespace: props.namespace }))
-
-const primary = useObject(() => (kind.value?.resource && props.name ? kind.value.resource(ref_.value) : null))
-
-// Related objects: a fixed set of keys per kind, each its own watch.
-const relatedParams = computed(() => (kind.value?.related && props.name ? kind.value.related(ref_.value) : {}))
-const relatedKeys = computed(() => Object.keys(relatedParams.value))
-// Up to four related watches; a kind names which keys fill them.
-const slots = [0, 1, 2, 3].map((index) => useWatch(() => {
-  const key = relatedKeys.value[index]
-  return key ? relatedParams.value[key] : null
-}))
-
-const ctx = reactive<ObjectContext>({
-  kind: props.kind,
-  name: props.name ?? '',
-  namespace: props.namespace,
-  object: null,
-  related: {},
-  synced: false,
-})
-
-watch(
-  () => [props.kind, props.name, props.namespace, primary.object.value, primary.synced.value, relatedKeys.value, ...slots.map((s) => s.items.value)] as const,
-  () => {
-    ctx.kind = props.kind
-    ctx.name = props.name ?? ''
-    ctx.namespace = props.namespace
-    ctx.object = primary.object.value
-    ctx.synced = kind.value?.resource ? primary.synced.value : true
-    const related: Record<string, any> = {}
-    relatedKeys.value.forEach((key, index) => (related[key] = slots[index]?.items.value[0] ?? null))
-    ctx.related = related
-  },
-  { immediate: true },
-)
+const { kind, ctx, primary } = useObjectContext(props)
 
 function available(def: { requires?: string[]; when?: (c: ObjectContext) => boolean; visible?: (c: ObjectContext) => boolean }) {
   if (def.requires && !def.requires.every((r) => cluster.has(r))) return false
