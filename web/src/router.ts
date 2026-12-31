@@ -2,6 +2,7 @@ import { nextTick } from 'vue'
 import { createRouter, createWebHistory, START_LOCATION, type Router, type RouterHistory } from 'vue-router'
 import { useSession } from '@/stores/session'
 import { gateway } from '@/api/gateway'
+import { insideApp } from '@/services/page'
 
 const Empty = { render: () => null }
 
@@ -38,18 +39,21 @@ export function createAppRouter(history: RouterHistory): Router {
     ],
   })
 
+  // Never hold the first render hostage to the socket: after a few seconds
+  // show the login screen, which reports the connection state itself. Once:
+  // being sent to that screen passes through here again.
+  let patience: Promise<unknown> | undefined
+
   router.beforeEach(async (to) => {
     const session = useSession()
     if (session.status === 'starting') {
       gateway.connect()
-      // Never hold the first render hostage to the socket: after a few seconds
-      // show the login screen, which reports the connection state itself.
-      await Promise.race([gateway.whenHello(), new Promise((resolve) => setTimeout(resolve, 5000))])
+      await (patience ??= Promise.race([gateway.whenHello(), new Promise((resolve) => setTimeout(resolve, 5000))]))
     }
     if (!to.meta.public && session.status !== 'authenticated') {
       return { name: 'login', query: to.fullPath !== '/' && to.fullPath !== '/dc' ? { next: to.fullPath } : {} }
     }
-    if (to.name === 'login' && session.status === 'authenticated') return { path: '/' }
+    if (to.name === 'login' && session.status === 'authenticated') return insideApp(to.query.next)
   })
   focusOnRouteChange(router)
   return router
