@@ -44,7 +44,13 @@ function press(event: MouseEvent, row: T) {
   // A selectable row is selected by the click itself, on its way up.
   if (selectable) return
   event.stopPropagation()
-  emit('activate', row)
+  if (event.detail < 2) emit('activate', row)
+}
+
+/** Two clicks on a button in the row are that button's, and the name has already opened the row. */
+function onDouble(event: MouseEvent, row: T) {
+  const control = (event.target as Element).closest('button, a, input, select, label')
+  if (!control || (selectable && control.classList.contains('row-button'))) emit('activate', row)
 }
 
 const filter = ref('')
@@ -122,7 +128,7 @@ function toggleSort(column: Column<T>) {
             :key="rowKey(row)"
             :class="{ selected: selected === rowKey(row), 'cursor-pointer': interactive }"
             @click="emit('select', row)"
-            @dblclick="emit('activate', row)"
+            @dblclick="onDouble($event, row)"
           >
             <td
               v-for="(column, index) in columns"
