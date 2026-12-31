@@ -62,6 +62,8 @@ volume claims.
 | Memory | guest memory summed the same way |
 | Disk capacity | the claims' actual capacity where the PVC reports one, else what it requested |
 
+A namespace that is being deleted says so above the cards.
+
 These are what the definitions *ask for*, not what the guests use. A namespace
 whose VMs are all stopped still shows their full vCPU and memory, because that
 is what starting them would need. For what the nodes are actually doing, see
@@ -95,14 +97,17 @@ much of the cluster as it can schedule.*
 | Running VM instances | `count/virtualmachineinstances.kubevirt.io` | VMIs, so running guests |
 | Pods | `pods` | pods, of which each running VM uses one |
 
-An empty field means no limit. Editing an existing quota keeps its name and
-sends a merge patch, so clearing a field removes that limit rather than setting
-it to zero. Values are Kubernetes quantities — `16`, `500m`, `64Gi`, `1Ti` —
-and the dialog refuses anything that is not.
+An empty field means no limit, and at least one has to be filled in. Editing an
+existing quota keeps its name and sends a merge patch with only the limits that
+were changed: clearing a field removes that limit rather than setting it to
+zero, and a limit that somebody else changed in the meantime stays theirs.
+Values are Kubernetes quantities — `16`, `500m`, `64Gi`, `1Ti` — and the dialog
+refuses anything that is not; what is counted takes a whole number.
 
 The usage table shows Used, Limit and a bar per resource, amber past 75% and
-red past 90%. Keys whose name contains `memory` or `storage` are rendered as
-bytes; the rest are printed as they are.
+red past 90%. Memory, storage (also of one storage class) and huge pages are
+rendered as bytes; the rest, a number of claims or snapshots among them, are
+printed as they are.
 
 ### Requests, limits, and why a quota can block everything
 
@@ -177,8 +182,11 @@ Subjects are **User**, **Group** or **ServiceAccount**. A user name is whatever
 the API server sees — usually an OIDC email or subject, not a name you choose
 here. A ServiceAccount also takes the namespace it lives in, defaulting to this
 one. The binding is named for what it grants,
-`kve-<role>-<subject>` with `:` and `.` flattened to `-`, truncated to 63
-characters, and labelled `app.kubernetes.io/managed-by: kubevirt-webgui`.
+`kve-<role>-<subject>-<mark>` with `:` and `.` flattened to `-`, at most 63
+characters, and labelled `app.kubernetes.io/managed-by: kubevirt-webgui`. The
+mark at the end is worked out from the exact role and subject, so a user and a
+group of the same name get a binding each, and granting the same thing twice is
+refused as already there.
 
 Two limits worth knowing before planning around this screen:
 
@@ -193,7 +201,8 @@ Two limits worth knowing before planning around this screen:
 **Remove** on a row asks first, and the question depends on the binding: with
 other subjects left, only that subject is patched out and the confirmation says
 how many keep the role; as the last subject, the whole binding is deleted. The
-patch carries the binding's `resourceVersion`, so a binding someone else
+first needs `patch` on `rolebindings`, the second `delete`, and the button is
+greyed without it. The patch carries the binding's `resourceVersion`, so a binding someone else
 changed in the meantime fails rather than clobbering their edit.
 
 Removing a binding takes the right away immediately — the GUI's cached access
@@ -205,7 +214,9 @@ answers lag by up to a minute, the API server does not.
 that apply to you here as API groups, resources and verbs. It is filtered to
 the core group, KubeVirt and CDI, which is what these screens use; rules for
 other groups — `networking.k8s.io`, for instance — are not shown even though
-they apply. It is a snapshot, not a live view: **Refresh** asks again.
+they apply. When the API server reports that it could not work out all of them,
+the panel says that the list may be incomplete. It is a snapshot, not a live
+view: **Refresh** asks again.
 
 ### What permissions mean for the GUI
 

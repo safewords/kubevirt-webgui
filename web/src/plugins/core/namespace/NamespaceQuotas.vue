@@ -8,32 +8,33 @@ import { useWatch } from '@/stores/watch'
 import { can } from '@/stores/access'
 import { confirm, openDialog, run } from '@/services/dialogs'
 import { quantity, bytes } from '@/util/format'
+import LoadError from '@/components/ui/LoadError.vue'
 import Notice from '@/components/ui/Notice.vue'
+import ScrollArea from '@/components/ui/ScrollArea.vue'
 import QuotaDialog from './QuotaDialog.vue'
 
 const props = defineProps<{ ctx: ObjectContext }>()
 const quotas = useWatch(() => ({ apiVersion: 'v1', resource: 'resourcequotas', namespace: props.ctx.name }))
 const limits = useWatch(() => ({ apiVersion: 'v1', resource: 'limitranges', namespace: props.ctx.name }))
 
-const canCreate = computed(() => can({ verb: 'create', resource: 'resourcequotas', namespace: props.ctx.name }) === true)
-const canUpdate = computed(() => can({ verb: 'patch', resource: 'resourcequotas', namespace: props.ctx.name }) === true)
-const canDelete = computed(() => can({ verb: 'delete', resource: 'resourcequotas', namespace: props.ctx.name }) === true)
+const may = (verb: string) => can({ verb, resource: 'resourcequotas', namespace: props.ctx.name }) === true
+const canCreate = computed(() => may('create'))
+const canUpdate = computed(() => may('patch'))
+const canDelete = computed(() => may('delete'))
 
-const isBytes = (key: string) => /memory|storage/.test(key)
-function show(key: string, value: string | undefined) {
-  if (value === undefined) return '—'
-  return isBytes(key) ? bytes(quantity(value)) : value
-}
+/** Memory and storage are sizes, also per storage class; a number of claims, or of objects whose group has "storage" in it, is not. */
+const isBytes = (key: string) => !key.startsWith('count/') && (/(^|[./])(memory|storage|ephemeral-storage)$/.test(key) || /^(requests\.|limits\.)?hugepages-/.test(key))
+const show = (key: string, value: string) => (isBytes(key) ? bytes(quantity(value)) : value)
 
 function rows(quota: KObject) {
-  const hard = quota.status?.hard ?? quota.spec?.hard ?? {}
-  const used = quota.status?.used ?? {}
+  const hard: Record<string, string> = quota.status?.hard ?? quota.spec?.hard ?? {}
+  const used: Record<string, string> = quota.status?.used ?? {}
   return Object.keys(hard)
     .sort()
     .map((key) => {
-      const h = quantity(hard[key])
-      const u = quantity(used[key] ?? '0')
-      return { key, hard: hard[key], used: used[key], ratio: h > 0 ? u / h : null }
+      const limit = quantity(hard[key])
+      const use = used[key] ?? '0'
+      return { key, hard: hard[key], used: use, ratio: limit > 0 ? quantity(use) / limit : null }
     })
 }
 
@@ -48,8 +49,12 @@ async function remove(quota: KObject) {
   if (ok) await run('Remove quota', () => k8s.delete({ apiVersion: 'v1', resource: 'resourcequotas', namespace: props.ctx.name, name: quota.metadata.name }))
 }
 
+const BOUNDS = ['min', 'max', 'defaultRequest', 'default', 'maxLimitRequestRatio']
+/** One row for each resource a limit range has something to say about. */
 function limitRows(range: KObject) {
-  return (range.spec?.limits ?? []) as Array<Record<string, any>>
+  return ((range.spec?.limits ?? []) as Array<Record<string, any>>).flatMap((limit, i) =>
+    [...new Set(BOUNDS.flatMap((bound) => Object.keys(limit[bound] ?? {})))].map((resource) => ({ key: `${i}-${resource}`, type: limit.type, resource, bounds: BOUNDS.map((bound) => limit[bound]?.[resource] ?? '—') })),
+  )
 }
 </script>
 
@@ -57,67 +62,68 @@ function limitRows(range: KObject) {
   <div class="space-y-4 p-3">
     <section>
       <div class="mb-2 flex items-center gap-2">
-        <h3 class="panel-title">Resource quotas</h3>
-        <button class="btn btn-sm ml-auto" :disabled="!canCreate" @click="add"><Fa :icon="faPlus" /> Add quota</button>
+        <h2 class="panel-title">Resource quotas</h2>
+        <button type="button" class="btn btn-sm ml-auto" :disabled="!canCreate" @click="add"><Fa :icon="faPlus" /> Add quota</button>
       </div>
-      <Notice v-if="quotas.error.value" kind="warning">{{ quotas.error.value.message }}</Notice>
-      <Notice v-else-if="quotas.synced.value && !quotas.items.value.length" kind="empty">No quotas: this namespace may use as much of the cluster as it can schedule.</Notice>
+      <LoadError v-if="quotas.error.value" what="the quotas" :error="quotas.error.value" @retry="quotas.retry" />
+      <Notice v-else-if="!quotas.synced.value" kind="loading">Loading the quotas…</Notice>
+      <Notice v-else-if="!quotas.items.value.length" kind="empty">No quotas: this namespace may use as much of the cluster as it can schedule.</Notice>
       <div v-for="quota in quotas.items.value" :key="quota.metadata.uid" class="card mb-3">
-        <div class="card-header">
-          <span>{{ quota.metadata.name }}</span>
+        <div class="card-header h-auto min-h-9 flex-wrap py-1.5">
+          <span class="min-w-0 break-words">{{ quota.metadata.name }}</span>
           <span v-if="quota.spec?.scopes?.length" class="chip">scopes: {{ quota.spec.scopes.join(', ') }}</span>
           <span class="ml-auto flex gap-1.5">
-            <button class="btn btn-sm" :disabled="!canUpdate" @click="edit(quota)"><Fa :icon="faPenToSquare" /> Edit</button>
-            <button class="btn btn-sm btn-danger" :disabled="!canDelete" @click="remove(quota)"><Fa :icon="faTrash" /></button>
+            <button type="button" class="btn btn-sm" :aria-label="`Edit ${quota.metadata.name}`" :disabled="!canUpdate" @click="edit(quota)"><Fa :icon="faPenToSquare" /> Edit</button>
+            <button type="button" class="btn btn-sm btn-danger" :aria-label="`Remove ${quota.metadata.name}`" title="Remove" :disabled="!canDelete" @click="remove(quota)"><Fa :icon="faTrash" /></button>
           </span>
         </div>
-        <table class="table-dense">
-          <thead>
-            <tr><th class="w-80">Resource</th><th class="w-32 text-right">Used</th><th class="w-32 text-right">Limit</th><th>Usage</th></tr>
-          </thead>
-          <tbody>
-            <tr v-for="row in rows(quota)" :key="row.key">
-              <td class="mono">{{ row.key }}</td>
-              <td class="text-right tabular-nums">{{ show(row.key, row.used ?? '0') }}</td>
-              <td class="text-right tabular-nums">{{ show(row.key, row.hard) }}</td>
-              <td>
-                <div v-if="row.ratio !== null" class="flex items-center gap-2">
-                  <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-3">
-                    <div class="h-full rounded-full" :class="row.ratio > 0.9 ? 'bg-bad' : row.ratio > 0.75 ? 'bg-warn' : 'bg-accent'" :style="{ width: `${Math.min(1, row.ratio) * 100}%` }" />
+        <ScrollArea :label="`Usage of ${quota.metadata.name}`" class="border-0">
+          <table class="table-dense">
+            <thead>
+              <tr><th class="w-80">Resource</th><th class="w-32 text-right">Used</th><th class="w-32 text-right">Limit</th><th class="min-w-40">Usage</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in rows(quota)" :key="row.key">
+                <td class="mono">{{ row.key }}</td>
+                <td class="text-right tabular-nums">{{ show(row.key, row.used) }}</td>
+                <td class="text-right tabular-nums">{{ show(row.key, row.hard) }}</td>
+                <td>
+                  <div v-if="row.ratio !== null" class="flex items-center gap-2">
+                    <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-3">
+                      <div class="h-full rounded-full" :class="row.ratio > 0.9 ? 'bg-bad' : row.ratio > 0.75 ? 'bg-warn' : 'bg-accent'" :style="{ width: `${Math.min(1, row.ratio) * 100}%` }" />
+                    </div>
+                    <span class="w-14 text-right tabular-nums text-fg-muted">{{ (row.ratio * 100).toFixed(0) }}%</span>
                   </div>
-                  <span class="w-14 text-right tabular-nums text-fg-muted">{{ (row.ratio * 100).toFixed(0) }}%</span>
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+                  <span v-else class="text-fg-muted">none allowed</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </ScrollArea>
       </div>
     </section>
 
     <section>
-      <h3 class="panel-title mb-2">Limit ranges</h3>
-      <Notice v-if="limits.error.value" kind="warning">{{ limits.error.value.message }}</Notice>
-      <Notice v-else-if="limits.synced.value && !limits.items.value.length" kind="empty">No limit ranges: pods and claims get no defaults or bounds from the namespace.</Notice>
+      <h2 class="panel-title mb-2">Limit ranges</h2>
+      <LoadError v-if="limits.error.value" what="the limit ranges" :error="limits.error.value" @retry="limits.retry" />
+      <Notice v-else-if="!limits.synced.value" kind="loading">Loading the limit ranges…</Notice>
+      <Notice v-else-if="!limits.items.value.length" kind="empty">No limit ranges: pods and claims get no defaults or bounds from the namespace.</Notice>
       <div v-for="range in limits.items.value" :key="range.metadata.uid" class="card mb-3">
         <div class="card-header">{{ range.metadata.name }}</div>
-        <table class="table-dense">
-          <thead>
-            <tr><th class="w-40">Type</th><th>Resource</th><th>Min</th><th>Max</th><th>Default request</th><th>Default limit</th><th>Max limit/request ratio</th></tr>
-          </thead>
-          <tbody>
-            <template v-for="(limit, i) in limitRows(range)" :key="i">
-              <tr v-for="resource in [...new Set([...Object.keys(limit.min ?? {}), ...Object.keys(limit.max ?? {}), ...Object.keys(limit.defaultRequest ?? {}), ...Object.keys(limit.default ?? {}), ...Object.keys(limit.maxLimitRequestRatio ?? {})])]" :key="`${i}-${resource}`">
-                <td>{{ limit.type }}</td>
-                <td class="mono">{{ resource }}</td>
-                <td>{{ limit.min?.[resource] ?? '—' }}</td>
-                <td>{{ limit.max?.[resource] ?? '—' }}</td>
-                <td>{{ limit.defaultRequest?.[resource] ?? '—' }}</td>
-                <td>{{ limit.default?.[resource] ?? '—' }}</td>
-                <td>{{ limit.maxLimitRequestRatio?.[resource] ?? '—' }}</td>
+        <ScrollArea :label="`Limits of ${range.metadata.name}`" class="border-0">
+          <table class="table-dense">
+            <thead>
+              <tr><th class="w-40">Type</th><th>Resource</th><th>Min</th><th>Max</th><th>Default request</th><th>Default limit</th><th>Max limit/request ratio</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in limitRows(range)" :key="row.key">
+                <td>{{ row.type }}</td>
+                <td class="mono">{{ row.resource }}</td>
+                <td v-for="(bound, i) in row.bounds" :key="i">{{ bound }}</td>
               </tr>
-            </template>
-          </tbody>
-        </table>
+            </tbody>
+          </table>
+        </ScrollArea>
       </div>
     </section>
   </div>

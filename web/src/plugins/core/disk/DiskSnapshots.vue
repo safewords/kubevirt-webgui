@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** CSI VolumeSnapshots of one disk: take, restore into a new disk, delete. */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { faCamera, faTrash, faClockRotateLeft } from '@fortawesome/free-solid-svg-icons'
 import type { ObjectContext } from '@/plugins/registry'
 import type { KObject } from '@/api/types'
@@ -11,9 +11,11 @@ import { useWatch } from '@/stores/watch'
 import { can } from '@/stores/access'
 import { confirm, openTaskLog, run } from '@/services/dialogs'
 import DataTable, { type Column } from '@/components/ui/DataTable.vue'
-import Notice from '@/components/ui/Notice.vue'
-import { age, bytes, dateTime, isDnsLabel, quantity, randomSuffix, toDnsLabel } from '@/util/format'
-import { sizeOf, toQuantity } from './helpers'
+import Field from '@/components/ui/Field.vue'
+import LoadError from '@/components/ui/LoadError.vue'
+import { useInventory } from '@/plugins/core/inventory'
+import { age, bytes, dateTime, isDnsLabel, quantity, randomSuffix } from '@/util/format'
+import { nameWith, sizeOf, toQuantity } from './helpers'
 
 const props = defineProps<{ ctx: ObjectContext }>()
 const cluster = useCluster()
@@ -26,7 +28,14 @@ const classes = useWatch(() => {
 
 const mine = computed(() => snapshots.items.value.filter((s) => s.spec?.source?.persistentVolumeClaimName === props.ctx.name))
 
-const name = ref(toDnsLabel(`${props.ctx.name}-snap-${randomSuffix(4)}`))
+const inv = useInventory()
+const nextName = () => nameWith(props.ctx.name, `-snap-${randomSuffix(4)}`)
+const name = ref(nextName())
+watch(() => props.ctx.name, () => (name.value = nextName()))
+const nameError = computed(() => {
+  if (!isDnsLabel(name.value)) return 'Lowercase letters, digits and dashes; up to 63 characters.'
+  return snapshots.items.value.some((s) => s.metadata.name === name.value) ? `A snapshot named ${name.value} already exists.` : null
+})
 const snapshotClass = ref('')
 
 const canCreate = computed(() => can({ verb: 'create', group: 'snapshot.storage.k8s.io', resource: 'volumesnapshots', namespace: props.ctx.namespace }) === true)
@@ -47,8 +56,8 @@ async function take() {
     message: `Snapshot ${props.ctx.name} as ${name.value}? For a consistent copy of a running guest, freeze its filesystems first or use a VM snapshot, which does that through the guest agent.`,
     confirmText: 'Take snapshot',
   })
-  if (!ok || !apiVersion.value) return
-  await run('Take snapshot', () =>
+  if (!ok) return
+  const taken = await run('Take snapshot', () =>
     k8s.create({ apiVersion: apiVersion.value!, resource: 'volumesnapshots', namespace: props.ctx.namespace }, {
       apiVersion: apiVersion.value,
       kind: 'VolumeSnapshot',
@@ -59,11 +68,14 @@ async function take() {
       },
     }),
   )
-  name.value = toDnsLabel(`${props.ctx.name}-snap-${randomSuffix(4)}`)
+  // A name that was refused stays, to be corrected.
+  if (taken) name.value = nextName()
 }
 
 async function restore(snapshot: KObject) {
-  const target = toDnsLabel(`${props.ctx.name}-from-${snapshot.metadata.name}`).slice(0, 63).replace(/-+$/, '')
+  const wanted = `${props.ctx.name}-from-${snapshot.metadata.name}`
+  const free = wanted.length <= 63 && !inv.pvcs.some((p) => p.metadata.namespace === props.ctx.namespace && p.metadata.name === wanted)
+  const target = free ? wanted : nameWith(wanted, `-${randomSuffix(4)}`)
   const ok = await confirm({
     title: 'Restore to a new disk',
     message: `Create the disk ${target} from snapshot ${snapshot.metadata.name}? The original disk is left untouched.`,
@@ -94,7 +106,7 @@ async function restore(snapshot: KObject) {
 
 async function remove(snapshot: KObject) {
   const ok = await confirm({ title: 'Delete snapshot', message: `Delete snapshot ${snapshot.metadata.name}?`, confirmText: 'Delete', danger: true })
-  if (ok && apiVersion.value) await run('Delete snapshot', () => k8s.delete({ apiVersion: apiVersion.value!, resource: 'volumesnapshots', namespace: props.ctx.namespace, name: snapshot.metadata.name }))
+  if (ok) await run('Delete snapshot', () => k8s.delete({ apiVersion: apiVersion.value!, resource: 'volumesnapshots', namespace: props.ctx.namespace, name: snapshot.metadata.name }))
 }
 </script>
 
@@ -102,31 +114,29 @@ async function remove(snapshot: KObject) {
   <div class="space-y-3 p-3">
     <div class="card p-3">
       <div class="grid items-end gap-2 sm:grid-cols-[1fr_220px_auto]">
-        <div>
-          <label class="label">Snapshot name</label>
-          <input v-model="name" class="input mono" />
-        </div>
-        <div>
-          <label class="label">Snapshot class</label>
-          <select v-model="snapshotClass" class="input">
+        <Field v-slot="field" label="Snapshot name" :error="nameError">
+          <input v-bind="field" v-model.trim="name" class="input mono" spellcheck="false" />
+        </Field>
+        <Field v-slot="field" label="Snapshot class">
+          <select v-bind="field" v-model="snapshotClass" class="input">
             <option value="">default</option>
             <option v-for="c in classes.items.value" :key="c.metadata.uid" :value="c.metadata.name">{{ c.metadata.name }} ({{ c.driver }})</option>
           </select>
-        </div>
-        <button class="btn btn-primary" :disabled="!canCreate || !isDnsLabel(name)" @click="take"><Fa :icon="faCamera" /> Take snapshot</button>
+        </Field>
+        <button type="button" class="btn btn-primary" :disabled="!canCreate || !!nameError" @click="take"><Fa :icon="faCamera" /> Take snapshot</button>
       </div>
     </div>
-    <Notice v-if="snapshots.error.value" kind="warning">{{ snapshots.error.value.message }}</Notice>
-    <DataTable v-else :columns="columns" :rows="mine" :row-key="(s) => s.metadata.uid" :loading="!snapshots.synced.value" empty-text="No snapshots of this disk">
+    <LoadError v-if="snapshots.error.value" what="the snapshots" :error="snapshots.error.value" @retry="snapshots.retry" />
+    <DataTable v-else label="Snapshots" :columns="columns" :rows="mine" :row-key="(s) => s.metadata.uid" :loading="!snapshots.synced.value" empty-text="No snapshots of this disk">
       <template #cell-ready="{ row, value }">
-        <span :class="value === 'yes' ? 'text-ok' : value === 'error' ? 'text-bad' : 'text-warn'" :title="row.status?.error?.message">{{ value }}</span>
+        <span :class="value === 'yes' ? 'text-ok' : value === 'error' ? 'text-bad' : 'text-warn'">{{ value }}<template v-if="row.status?.error?.message">: {{ row.status.error.message }}</template></span>
       </template>
       <template #cell-size="{ value }">{{ (value as number) ? bytes(value as number) : '—' }}</template>
       <template #cell-created="{ value }"><span :title="dateTime(value as string)">{{ age(value as string) }} ago</span></template>
       <template #cell-actions="{ row }">
         <span class="flex justify-end gap-1.5">
-          <button class="btn btn-sm" :disabled="!row.status?.readyToUse" @click.stop="restore(row)"><Fa :icon="faClockRotateLeft" /> Restore to new disk</button>
-          <button class="btn btn-sm btn-danger" :disabled="!canDelete" @click.stop="remove(row)"><Fa :icon="faTrash" /></button>
+          <button type="button" class="btn btn-sm" :disabled="!row.status?.readyToUse" :aria-label="`Restore to new disk from ${row.metadata.name}`" @click.stop="restore(row)"><Fa :icon="faClockRotateLeft" /> Restore to new disk</button>
+          <button type="button" class="btn btn-sm btn-danger" :disabled="!canDelete" title="Delete" :aria-label="`Delete ${row.metadata.name}`" @click.stop="remove(row)"><Fa :icon="faTrash" /></button>
         </span>
       </template>
     </DataTable>

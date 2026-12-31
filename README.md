@@ -30,7 +30,7 @@ Everything below is a summary. The [documentation](docs/) is the long form.
 | [Datacenter](docs/features/datacenter.md) · [Nodes](docs/features/nodes.md) · [Namespaces](docs/features/namespaces.md) | the cluster screens |
 | [USB devices](docs/features/usb.md) · [Proxmox import](docs/features/proxmox-import.md) · [Tasks](docs/features/tasks.md) | the rest |
 | [Gateway protocol](docs/extending/gateway-protocol.md) · [Server extensions](docs/extending/server-extensions.md) · [Browser plugins](docs/extending/browser-plugins.md) | extending it |
-| [Architecture](docs/architecture.md) · [Development](docs/development.md) · [Troubleshooting](docs/troubleshooting.md) | how it works and how to work on it |
+| [Architecture](docs/architecture.md) · [Development](docs/development.md) · [Storybook](docs/features/storybook.md) · [Troubleshooting](docs/troubleshooting.md) | how it works and how to work on it |
 
 
 ## Proxmox → KubeVirt

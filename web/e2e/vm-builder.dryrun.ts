@@ -1,7 +1,7 @@
 // Dev check: build VMs for each boot source and dry-run them against the API
 // server through a local gateway. Run with:
-//   npx tsx src/plugins/core/create/vmBuilder.dryrun.ts ws://127.0.0.1:8016/ws <namespace>
-import { buildVm, defaultModel, type VmModel } from './vmBuilder'
+//   npx tsx e2e/vm-builder.dryrun.ts ws://127.0.0.1:8016/ws <namespace>
+import { buildVm, defaultModel, type VmModel } from '../src/plugins/core/create/vmBuilder'
 
 // Runs under Node, outside the browser build's types.
 declare const process: { argv: string[]; exit(code: number): never }

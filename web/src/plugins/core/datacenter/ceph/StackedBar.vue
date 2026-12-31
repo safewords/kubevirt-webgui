@@ -15,19 +15,20 @@ export interface Part {
   note?: string
 }
 
-const props = withDefaults(defineProps<{ parts: Part[]; format?: (v: number) => string; height?: number; total?: number }>(), {
+const props = withDefaults(defineProps<{ parts: Part[]; format?: (v: number) => string; height?: number }>(), {
   format: (v: number) => v.toLocaleString(),
   height: 14,
 })
 
-const sum = computed(() => props.total ?? props.parts.reduce((n, p) => n + p.value, 0))
+const sum = computed(() => props.parts.reduce((n, p) => n + p.value, 0))
 const shown = computed(() => props.parts.filter((p) => p.value > 0))
 const hover = ref<Part | null>(null)
-const pct = (v: number) => (sum.value ? (v / sum.value) * 100 : 0)
+const pct = (v: number) => (v / sum.value) * 100
 </script>
 
 <template>
-  <div>
+  <p v-if="!shown.length" class="text-xs text-fg-muted">Nothing to show yet.</p>
+  <div v-else>
     <div class="relative flex w-full gap-[2px] overflow-visible" :style="{ height: `${height}px` }" role="img" :aria-label="shown.map((p) => `${p.label} ${format(p.value)}`).join(', ')">
       <div
         v-for="(p, i) in shown"
@@ -38,7 +39,6 @@ const pct = (v: number) => (sum.value ? (v / sum.value) * 100 : 0)
         @mouseenter="hover = p"
         @mouseleave="hover = null"
       />
-      <div v-if="sum && total && pct(parts.reduce((n, p) => n + p.value, 0)) < 100" class="h-full flex-1 rounded-r bg-surface-2" />
       <div v-if="hover" class="pointer-events-none absolute bottom-full left-0 z-10 mb-1 whitespace-nowrap rounded border border-line bg-surface-1 px-2 py-1 text-xs shadow">
         <span class="font-medium">{{ hover.label }}</span> · {{ format(hover.value) }} ({{ pct(hover.value).toFixed(1) }}%)<span v-if="hover.note" class="text-fg-muted"> · {{ hover.note }}</span>
       </div>

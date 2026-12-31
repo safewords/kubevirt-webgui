@@ -17,7 +17,7 @@ interface Entry {
   error: Ref<RpcError | null>
   refs: number
   sub: Subscription | null
-  releaseTimer: ReturnType<typeof setTimeout> | null
+  releaseTimer?: ReturnType<typeof setTimeout>
 }
 
 const entries = new Map<string, Entry>()
@@ -68,6 +68,13 @@ function open(entry: Entry) {
   )
 }
 
+function restart(entry: Entry) {
+  entry.error.value = null
+  entry.synced.value = false
+  entry.sub?.close()
+  open(entry)
+}
+
 function acquire(params: WatchParams): Entry {
   const key = keyOf(params)
   let entry = entries.get(key)
@@ -80,24 +87,21 @@ function acquire(params: WatchParams): Entry {
       error: ref(null),
       refs: 0,
       sub: null,
-      releaseTimer: null,
     }
     entries.set(key, entry)
   }
-  if (entry.releaseTimer) {
-    clearTimeout(entry.releaseTimer)
-    entry.releaseTimer = null
-  }
+  clearTimeout(entry.releaseTimer)
+  // Someone comes back to a watch that failed: it may work by now.
+  if (!entry.sub && !entry.refs) restart(entry)
   entry.refs++
-  if (!entry.sub && !entry.error.value) open(entry)
   return entry
 }
 
 function release(entry: Entry) {
   entry.refs--
-  if (entry.refs > 0) return
+  // After a reset the place may belong to another entry.
+  if (entry.refs > 0 || entries.get(entry.key) !== entry) return
   entry.releaseTimer = setTimeout(() => {
-    if (entry.refs > 0) return
     entry.sub?.close()
     entry.sub = null
     entries.delete(entry.key)
@@ -108,7 +112,7 @@ function release(entry: Entry) {
 export function resetWatches() {
   for (const entry of entries.values()) {
     entry.sub?.close()
-    if (entry.releaseTimer) clearTimeout(entry.releaseTimer)
+    clearTimeout(entry.releaseTimer)
   }
   entries.clear()
 }
@@ -155,12 +159,7 @@ export function useWatch(params: MaybeRefOrGetter<WatchParams | null | undefined
     synced: computed(() => current.value?.synced.value ?? false),
     error: computed(() => current.value?.error.value ?? null),
     retry() {
-      const entry = current.value
-      if (!entry) return
-      entry.error.value = null
-      entry.synced.value = false
-      entry.sub?.close()
-      open(entry)
+      if (current.value) restart(current.value)
     },
   }
 }
@@ -213,5 +212,7 @@ export function useMultiWatch(base: MaybeRefOrGetter<Omit<WatchParams, 'namespac
     items: computed(() => results.value.flatMap((r) => r.items.value)),
     synced: computed(() => results.value.every((r) => r.synced.value)),
     error: computed(() => results.value.find((r) => r.error.value)?.error.value ?? null),
+    /** Try the watches that failed again. */
+    retry: () => results.value.filter((r) => r.error.value).forEach((r) => r.retry()),
   }
 }

@@ -11,10 +11,13 @@ import type { KObject } from '@/api/types'
 import { gateway } from '@/api/gateway'
 import { k8s } from '@/api/k8s'
 import { confirm, openDialog, run, toast } from '@/services/dialogs'
+import { useTasks } from '@/stores/tasks'
 import { bytes, quantity } from '@/util/format'
+import { liveInstance } from '@/util/kubevirt'
 import FormDialog from './FormDialog.vue'
 import NetworkDialog from './NetworkDialog.vue'
-import { copy, diskBus, diskType, disksOf, interfaceBinding, interfacesOf, networkLabel, networksOf, validQuantity, volumeInfo, volumesOf } from './spec'
+import { alsoUsing } from './power'
+import { bootPlaceTaken, copy, diskBus, diskType, disksOf, interfaceBinding, interfacesOf, networkLabel, networksOf, validSize, validWhole, volumeInfo, volumesOf } from './spec'
 import { updateTemplate, updateVm } from './update'
 
 export type RowKind =
@@ -35,6 +38,11 @@ export interface HardwareRow {
   removable: boolean
   resizable?: boolean
 }
+
+const watchdogModel = (watchdog: any) => Object.keys(watchdog).find((k) => k !== 'name') ?? 'i6300esb'
+
+/** A TPM can be written down and switched off. */
+export const hasTpm = (devices: any) => !!devices?.tpm && devices.tpm.enabled !== false
 
 interface Lookups {
   pvc: (name: string) => KObject | null
@@ -163,14 +171,14 @@ export function hardwareRows(spec: any, vmi: KObject | null, lookups: Lookups, f
   for (const dev of devices.hostDevices ?? []) {
     rows.push({ id: `hostdev:${dev.name}`, kind: 'hostDevice', name: dev.name, icon: faMicrochip, label: `PCI/USB Device (${dev.name})`, value: dev.deviceName, editable: false, removable: true })
   }
-  if (devices.tpm && devices.tpm.enabled !== false) {
+  if (hasTpm(devices)) {
     rows.push({ id: 'tpm', kind: 'tpm', icon: faShieldHalved, label: 'TPM State', value: `v2.0${devices.tpm.persistent ? ', persistent' : ', ephemeral'}`, editable: true, removable: true })
   }
   if (devices.rng) {
     rows.push({ id: 'rng', kind: 'rng', icon: faDice, label: 'VirtIO RNG', value: '/dev/urandom', editable: false, removable: true })
   }
   if (devices.watchdog) {
-    const model = Object.keys(devices.watchdog).find((k) => k !== 'name') ?? 'i6300esb'
+    const model = watchdogModel(devices.watchdog)
     rows.push({ id: 'watchdog', kind: 'watchdog', icon: faDog, label: 'Watchdog', value: `${model}, action=${devices.watchdog[model]?.action ?? 'reset'}`, editable: true, removable: true })
   }
   for (const input of devices.inputs ?? []) {
@@ -179,26 +187,35 @@ export function hardwareRows(spec: any, vmi: KObject | null, lookups: Lookups, f
   return rows
 }
 
+/** The choices of a select, and what is set already when it is not one of them. */
+const withCurrent = (options: Array<{ value: string; label: string }>, current: string) => (options.some((o) => o.value === current) ? options : [...options, { value: current, label: current }])
+
 const done = (what: string) => toast('success', what, 'Saved. Changes to a running VM apply when it restarts.')
+
+/** The machine as it is defined now. */
+const domainOf = (ctx: ObjectContext) => ctx.object?.spec?.template?.spec?.domain ?? {}
 
 // --- editors -------------------------------------------------------------------
 
 export async function editMemory(ctx: ObjectContext) {
-  const domain = ctx.object?.spec?.template?.spec?.domain ?? {}
   const result = await openDialog(FormDialog, {
     title: 'Memory',
     icon: faMemory,
-    initial: {
-      guest: domain.memory?.guest ?? domain.resources?.requests?.memory ?? '2Gi',
-      request: domain.resources?.requests?.memory ?? '',
-      hugepages: domain.memory?.hugepages?.pageSize ?? '',
-      overhead: !!domain.resources?.overcommitGuestOverhead,
+    current: () => {
+      const { memory, resources } = domainOf(ctx)
+      return {
+        guest: memory?.guest ?? resources?.requests?.memory ?? '2Gi',
+        // Without a guest size the request is the size: nothing is held back.
+        request: memory?.guest ? (resources?.requests?.memory ?? '') : '',
+        hugepages: memory?.hugepages?.pageSize ?? '',
+        overhead: !!resources?.overcommitGuestOverhead,
+      }
     },
     fields: [
-      { key: 'guest', label: 'Guest memory', type: 'text', placeholder: '4Gi', hint: 'What the guest sees.', validate: (v: string) => validQuantity(v) },
-      { key: 'request', label: 'Memory request (overcommit)', type: 'text', placeholder: 'same as guest', hint: 'Reserve less than the guest sees to overcommit the node. Leave empty to reserve it all.', validate: (v: string) => (v ? validQuantity(v) : null) },
+      { key: 'guest', label: 'Guest memory', type: 'text', placeholder: '4Gi', hint: 'What the guest sees.', validate: (v: string) => validSize(v) },
+      { key: 'request', label: 'Memory request (overcommit)', type: 'text', placeholder: 'same as guest', hint: 'Reserve less than the guest sees to overcommit the node. Leave empty to reserve it all.', validate: (v: string) => (v ? validSize(v) : null) },
       { key: 'hugepages', label: 'Hugepages', type: 'select', options: [{ value: '', label: 'None' }, { value: '2Mi', label: '2 MiB' }, { value: '1Gi', label: '1 GiB' }] },
-      { key: 'overhead', label: 'Do not reserve memory for QEMU overhead', type: 'checkbox', hint: 'overcommitGuestOverhead — packs more guests, risks OOM kills.' },
+      { key: 'overhead', label: 'Do not reserve memory for QEMU overhead', type: 'checkbox', hint: 'overcommitGuestOverhead: packs more guests on a node, and risks that some are killed when it runs out of memory.' },
     ],
     submit: (v: Record<string, any>) =>
       updateTemplate(ctx, () => ({
@@ -212,22 +229,24 @@ export async function editMemory(ctx: ObjectContext) {
 }
 
 export async function editCpu(ctx: ObjectContext) {
-  const cpu = ctx.object?.spec?.template?.spec?.domain?.cpu ?? {}
   const result = await openDialog(FormDialog, {
     title: 'Processors',
     icon: faCpu,
-    initial: {
-      sockets: cpu.sockets ?? 1,
-      cores: cpu.cores ?? 1,
-      threads: cpu.threads ?? 1,
-      model: cpu.model ?? '',
-      dedicated: !!cpu.dedicatedCpuPlacement,
-      isolate: !!cpu.isolateEmulatorThread,
+    current: () => {
+      const cpu = domainOf(ctx).cpu ?? {}
+      return {
+        sockets: cpu.sockets ?? 1,
+        cores: cpu.cores ?? 1,
+        threads: cpu.threads ?? 1,
+        model: cpu.model ?? '',
+        dedicated: !!cpu.dedicatedCpuPlacement,
+        isolate: !!cpu.isolateEmulatorThread,
+      }
     },
     fields: [
-      { key: 'sockets', label: 'Sockets', type: 'number', min: 1, max: 64, validate: (v: number) => (v >= 1 ? null : 'At least 1') },
-      { key: 'cores', label: 'Cores per socket', type: 'number', min: 1, max: 256, validate: (v: number) => (v >= 1 ? null : 'At least 1') },
-      { key: 'threads', label: 'Threads per core', type: 'number', min: 1, max: 8, validate: (v: number) => (v >= 1 ? null : 'At least 1') },
+      { key: 'sockets', label: 'Sockets', type: 'number', min: 1, max: 64, validate: (v: number | '') => validWhole(v, 1, 64) },
+      { key: 'cores', label: 'Cores per socket', type: 'number', min: 1, max: 256, validate: (v: number | '') => validWhole(v, 1, 256) },
+      { key: 'threads', label: 'Threads per core', type: 'number', min: 1, max: 8, validate: (v: number | '') => validWhole(v, 1, 8) },
       {
         key: 'model',
         label: 'Type',
@@ -239,7 +258,6 @@ export async function editCpu(ctx: ObjectContext) {
       { key: 'dedicated', label: 'Dedicated CPU placement (pinning)', type: 'checkbox', hint: 'Needs the CPU manager on the nodes.' },
       { key: 'isolate', label: 'Isolate the emulator thread', type: 'checkbox', visible: (v: Record<string, any>) => v.dedicated },
     ],
-    description: undefined,
     submit: (v: Record<string, any>) =>
       updateTemplate(ctx, () => ({
         domain: {
@@ -258,14 +276,12 @@ export async function editCpu(ctx: ObjectContext) {
 }
 
 export async function editFirmware(ctx: ObjectContext) {
-  const bootloader = ctx.object?.spec?.template?.spec?.domain?.firmware?.bootloader
   const result = await openDialog(FormDialog, {
     title: 'BIOS',
     icon: faGear,
-    initial: {
-      loader: bootloader?.efi ? 'efi' : 'bios',
-      secureBoot: bootloader?.efi ? bootloader.efi.secureBoot !== false : false,
-      persistent: !!bootloader?.efi?.persistent,
+    current: () => {
+      const efi = domainOf(ctx).firmware?.bootloader?.efi
+      return { loader: efi ? 'efi' : 'bios', secureBoot: !!efi && efi.secureBoot !== false, persistent: !!efi?.persistent }
     },
     warning: 'Changing firmware usually makes an installed guest unbootable.',
     fields: [
@@ -287,11 +303,10 @@ export async function editFirmware(ctx: ObjectContext) {
 }
 
 export async function editMachine(ctx: ObjectContext) {
-  const type = ctx.object?.spec?.template?.spec?.domain?.machine?.type ?? ''
   const result = await openDialog(FormDialog, {
     title: 'Machine',
     icon: faServer,
-    initial: { type },
+    current: () => ({ type: domainOf(ctx).machine?.type ?? '' }),
     fields: [
       {
         key: 'type',
@@ -308,16 +323,17 @@ export async function editMachine(ctx: ObjectContext) {
 }
 
 export async function editDisplay(ctx: ObjectContext) {
-  const devices = ctx.object?.spec?.template?.spec?.domain?.devices ?? {}
-  const tablet = (devices.inputs ?? []).some((i: any) => i.type === 'tablet')
   const result = await openDialog(FormDialog, {
     title: 'Display',
     icon: faDisplay,
-    initial: { graphics: devices.autoattachGraphicsDevice !== false, serial: devices.autoattachSerialConsole !== false, tablet },
+    current: () => {
+      const { autoattachGraphicsDevice, autoattachSerialConsole, inputs } = domainOf(ctx).devices ?? {}
+      return { graphics: autoattachGraphicsDevice !== false, serial: autoattachSerialConsole !== false, tablet: (inputs ?? []).some((i: any) => i.type === 'tablet') }
+    },
     fields: [
       { key: 'graphics', label: 'Graphics device (VNC console)', type: 'checkbox' },
       { key: 'serial', label: 'Serial console', type: 'checkbox' },
-      { key: 'tablet', label: 'USB tablet input', type: 'checkbox', hint: 'Absolute pointer — keeps the VNC mouse in step with yours.' },
+      { key: 'tablet', label: 'USB tablet input', type: 'checkbox', hint: 'Absolute pointer: keeps the VNC mouse in step with yours.' },
     ],
     submit: (v: Record<string, any>) =>
       updateTemplate(ctx, (spec) => {
@@ -339,30 +355,35 @@ export async function editDisplay(ctx: ObjectContext) {
 }
 
 export async function editDisk(ctx: ObjectContext, name: string) {
-  const disk = disksOf(ctx.object?.spec?.template?.spec).find((d) => d.name === name)
+  const find = () => disksOf(ctx.object?.spec?.template?.spec).find((d) => d.name === name)
+  let disk = find()
   if (!disk) return
   const type = diskType(disk)
   const result = await openDialog(FormDialog, {
     title: `Edit ${type === 'cdrom' ? 'CD/DVD Drive' : 'Hard Disk'} ${name}`,
     icon: type === 'cdrom' ? faCompactDisc : faHardDrive,
-    initial: {
-      bus: diskBus(disk),
-      bootOrder: disk.bootOrder ?? '',
-      cache: disk.cache ?? '',
-      io: disk.io ?? '',
-      serial: disk.serial ?? '',
-      readonly: !!disk[type]?.readonly,
-      iothread: !!disk.dedicatedIOThread,
+    current: () => {
+      // Gone since: `submit` says so.
+      disk = find() ?? disk
+      return {
+        bus: diskBus(disk),
+        bootOrder: disk.bootOrder ?? '',
+        cache: disk.cache ?? '',
+        io: disk.io ?? '',
+        serial: disk.serial ?? '',
+        readonly: !!disk[type]?.readonly,
+        iothread: !!disk.dedicatedIOThread,
+      }
     },
     fields: [
       {
         key: 'bus',
         label: 'Bus',
         type: 'select',
-        options: (type === 'cdrom' ? ['sata', 'scsi'] : ['virtio', 'sata', 'scsi', 'usb']).map((b) => ({ value: b, label: b })),
+        options: withCurrent((type === 'cdrom' ? ['sata', 'scsi'] : ['virtio', 'sata', 'scsi', 'usb']).map((b) => ({ value: b, label: b })), diskBus(disk)),
         hint: 'virtio is fastest; Windows needs the virtio drivers for it.',
       },
-      { key: 'bootOrder', label: 'Boot order', type: 'number', min: 1, placeholder: 'not bootable', hint: 'Lower boots first. Leave empty to exclude.' },
+      { key: 'bootOrder', label: 'Boot order', type: 'number', min: 1, placeholder: 'not bootable', hint: 'Lower boots first. Leave empty to exclude.', validate: (v: number | '') => (v === '' ? null : (validWhole(v, 1) ?? bootPlaceTaken(ctx.object?.spec?.template?.spec, v, name))) },
       {
         key: 'cache',
         label: 'Cache',
@@ -408,19 +429,20 @@ export async function resizeDisk(ctx: ObjectContext, name: string, pvc: KObject 
     toast('warning', 'Resize disk', 'Only disks backed by a persistent volume claim can be resized.')
     return
   }
-  const current = quantity(pvc.status?.capacity?.storage ?? pvc.spec?.resources?.requests?.storage)
+  // A growth under way is asked for already, though not there yet.
+  const current = Math.max(quantity(pvc.status?.capacity?.storage), quantity(pvc.spec?.resources?.requests?.storage))
   const result = await openDialog<Record<string, any>>(FormDialog, {
     title: `Resize disk ${name}`,
     icon: faHardDrive,
     description: `${info.claim} is ${bytes(current)}. Disks can only grow; grow the partition and filesystem inside the guest afterwards.`,
-    initial: { size: pvc.spec?.resources?.requests?.storage ?? '' },
+    current: () => ({ size: pvc.spec?.resources?.requests?.storage ?? '' }),
     fields: [
       {
         key: 'size',
         label: 'New size',
         type: 'text',
         placeholder: '40Gi',
-        validate: (v: string) => validQuantity(v) ?? (quantity(v.trim()) <= current ? `Must be larger than ${bytes(current)}` : null),
+        validate: (v: string) => validSize(v) ?? (quantity(v.trim()) <= current ? `Must be larger than ${bytes(current)}` : null),
         hint: 'The storage class must allow volume expansion.',
       },
     ],
@@ -435,22 +457,25 @@ export async function removeDisk(ctx: ObjectContext, name: string, hotplugged: b
   const spec = ctx.object?.spec?.template?.spec
   const volume = volumesOf(spec).find((v) => v.name === name)
   const info = volumeInfo(volume)
-  const running = !!ctx.related.vmi
+  const running = liveInstance(ctx.related.vmi)
+  const users = info.claim ? alsoUsing(ctx, [info.claim]) : []
   const answer = await confirm({
-    title: `Remove disk ${name}`,
+    title: `Remove disk ${name} from ${ctx.name}`,
     message: `Detach ${name} (${info.label}${info.claim ? ` ${info.claim}` : ''}) from ${ctx.name}.${running && !hotplugged ? '\nThe VM is running: the disk stays attached until it restarts.' : ''}`,
     confirmText: 'Remove',
     danger: true,
-    options: info.claim ? [{ key: 'destroy', label: `Also destroy ${info.claim} and its data`, default: false, hint: 'Otherwise the disk is kept and can be attached again.' }] : [],
+    options: info.claim ? [{ key: 'destroy', label: `Also destroy ${info.claim} and its data`, default: false, hint: `${users.length ? `Used by ${users.join(', ')} as well, which would lose it. ` : ''}Otherwise the disk is kept and can be attached again.${running && !hotplugged ? ` ${ctx.name} is running and still uses it: the data goes when it stops.` : ''}` }] : [],
   })
   if (!answer) return
 
   if (hotplugged && running) {
-    await run(`Unplug ${name}`, () => gateway.call('vm.volume.remove', { namespace: ctx.namespace, name: ctx.name, volume: name }), { openLog: true })
+    const started = await run(`Unplug ${name}`, () => gateway.call<{ task: string }>('vm.volume.remove', { namespace: ctx.namespace, name: ctx.name, volume: name }), { openLog: true })
+    // The guest may refuse to let go of it. Its data goes only once it has.
+    if (!started || !answer.options.destroy || (await useTasks().wait(started.task)).status !== 'ok') return
   } else {
     const ok = await run(`Remove disk ${name}`, () =>
       updateVm(ctx, (vm) => {
-        const s = vm.spec?.template?.spec ?? {}
+        const s = vm.spec?.template?.spec
         const disks = disksOf(s).filter((d) => d.name !== name)
         const volumes = volumesOf(s).filter((v) => v.name !== name)
         const templates = (vm.spec?.dataVolumeTemplates ?? []).filter((t: any) => !(info.dataVolume && t.metadata?.name === info.claim))
@@ -485,18 +510,22 @@ export async function editNic(ctx: ObjectContext, name?: string) {
 }
 
 export async function removeNic(ctx: ObjectContext, name: string) {
-  const ok = await confirm({ title: `Remove network device ${name}`, message: `Remove ${name} from ${ctx.name}? Takes effect when the VM restarts.`, confirmText: 'Remove', danger: true })
+  const ok = await confirm({ title: `Remove network device ${name} from ${ctx.name}`, message: 'Takes effect when the VM restarts.', confirmText: 'Remove', danger: true })
   if (!ok) return
   await run(`Remove network device ${name}`, () =>
-    updateTemplate(ctx, (spec) => ({
-      domain: { devices: { interfaces: interfacesOf(spec).filter((i) => i.name !== name) } },
-      networks: networksOf(spec).filter((n) => n.name !== name),
-    })),
+    updateTemplate(ctx, (spec) => {
+      const interfaces = interfacesOf(spec).filter((i) => i.name !== name)
+      return {
+        // KubeVirt gives a VM without interfaces the pod network, unless told not to.
+        domain: { devices: { interfaces, ...(interfaces.length ? {} : { autoattachPodInterface: false }) } },
+        networks: networksOf(spec).filter((n) => n.name !== name),
+      }
+    }),
   )
 }
 
 export async function removeListDevice(ctx: ObjectContext, list: 'gpus' | 'hostDevices' | 'inputs', name: string, label: string) {
-  const ok = await confirm({ title: `Remove ${label}`, message: `Remove ${label} ${name} from ${ctx.name}? Takes effect when the VM restarts.`, confirmText: 'Remove', danger: true })
+  const ok = await confirm({ title: `Remove ${label} ${name} from ${ctx.name}`, message: 'Takes effect when the VM restarts.', confirmText: 'Remove', danger: true })
   if (!ok) return
   await run(`Remove ${label}`, () =>
     updateTemplate(ctx, (spec) => {
@@ -508,7 +537,7 @@ export async function removeListDevice(ctx: ObjectContext, list: 'gpus' | 'hostD
 
 export async function setTpm(ctx: ObjectContext, add: boolean) {
   if (!add) {
-    const ok = await confirm({ title: 'Remove TPM', message: 'Remove the TPM? Anything sealed to it — BitLocker keys, measured boot — is lost.', confirmText: 'Remove', danger: true })
+    const ok = await confirm({ title: `Remove the TPM from ${ctx.name}`, message: 'Anything sealed to it (BitLocker keys, measured boot) is lost.', confirmText: 'Remove', danger: true })
     if (!ok) return
     await run('Remove TPM', () => updateTemplate(ctx, () => ({ domain: { devices: { tpm: null } } })))
     return
@@ -516,9 +545,9 @@ export async function setTpm(ctx: ObjectContext, add: boolean) {
   const result = await openDialog(FormDialog, {
     title: 'TPM State',
     icon: faShieldHalved,
-    initial: { persistent: !!ctx.object?.spec?.template?.spec?.domain?.devices?.tpm?.persistent },
+    current: () => ({ persistent: !!domainOf(ctx).devices?.tpm?.persistent }),
     fields: [{ key: 'persistent', label: 'Persistent', type: 'checkbox', hint: 'Keep TPM state across restarts (needs VM state storage configured in KubeVirt). Required by Windows 11 BitLocker.' }],
-    submit: (v: Record<string, any>) => updateTemplate(ctx, () => ({ domain: { devices: { tpm: { persistent: v.persistent || null } } } })),
+    submit: (v: Record<string, any>) => updateTemplate(ctx, () => ({ domain: { devices: { tpm: { enabled: null, persistent: v.persistent || null } } } })),
   })
   if (result) done('TPM')
 }
@@ -529,25 +558,30 @@ export async function setRng(ctx: ObjectContext, add: boolean) {
 
 export async function editWatchdog(ctx: ObjectContext, remove = false) {
   if (remove) {
-    const ok = await confirm({ title: 'Remove watchdog', message: 'Remove the watchdog device?', confirmText: 'Remove', danger: true })
+    const ok = await confirm({ title: `Remove the watchdog from ${ctx.name}`, message: 'Takes effect when the VM restarts. After that nothing acts when the guest stops responding.', confirmText: 'Remove', danger: true })
     if (ok) await run('Remove watchdog', () => updateTemplate(ctx, () => ({ domain: { devices: { watchdog: null } } })))
     return
   }
-  const current = ctx.object?.spec?.template?.spec?.domain?.devices?.watchdog
+  const deviceOf = (devices: any) => devices?.watchdog ?? {}
+  const modelOf = (devices: any) => watchdogModel(deviceOf(devices))
   const result = await openDialog(FormDialog, {
     title: 'Watchdog',
     icon: faDog,
-    initial: { action: current?.i6300esb?.action ?? 'reset' },
+    current: () => {
+      const { devices } = domainOf(ctx)
+      return { action: deviceOf(devices)[modelOf(devices)]?.action ?? 'reset' }
+    },
     fields: [
       {
         key: 'action',
         label: 'Action when the guest stops responding',
         type: 'select',
         options: [{ value: 'reset', label: 'Reset' }, { value: 'poweroff', label: 'Power off' }, { value: 'shutdown', label: 'Shut down' }],
-        hint: 'Emulates an Intel 6300ESB; the guest must run a watchdog daemon.',
+        hint: `Emulates ${modelOf(domainOf(ctx).devices) === 'i6300esb' ? 'an Intel 6300ESB' : modelOf(domainOf(ctx).devices)}; the guest must run a watchdog daemon.`,
       },
     ],
-    submit: (v: Record<string, any>) => updateTemplate(ctx, () => ({ domain: { devices: { watchdog: { name: current?.name ?? 'watchdog', i6300esb: { action: v.action } } } } })),
+    submit: (v: Record<string, any>) =>
+      updateTemplate(ctx, ({ domain }) => ({ domain: { devices: { watchdog: { name: deviceOf(domain?.devices).name ?? 'watchdog', [modelOf(domain?.devices)]: { action: v.action } } } } })),
   })
   if (result) done('Watchdog')
 }

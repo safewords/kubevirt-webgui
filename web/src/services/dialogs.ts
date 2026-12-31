@@ -1,5 +1,5 @@
 /** Dialogs, confirmations, toasts, and running an action with feedback. */
-import { markRaw, reactive, type Component } from 'vue'
+import { computed, markRaw, reactive, shallowReactive, type Component } from 'vue'
 import { errorMessage } from '@/api/gateway'
 
 interface OpenDialog {
@@ -30,6 +30,16 @@ export function closeDialog(id: number, result?: unknown) {
   dialog.resolve(result)
 }
 
+/** The open `<dialog>` elements, the topmost last. Everything outside it is inert. */
+const modals = shallowReactive<HTMLElement[]>([])
+export const topModal = computed(() => modals.at(-1) ?? null)
+export function modalOpened(el: HTMLElement) {
+  modals.push(el)
+}
+export function modalClosed(el: HTMLElement) {
+  modals.splice(modals.indexOf(el), 1)
+}
+
 export interface ConfirmOptions {
   title: string
   message: string
@@ -43,13 +53,12 @@ export interface ConfirmOptions {
 
 export type ConfirmResult = false | { options: Record<string, boolean> }
 
-let confirmComponent: Component | null = null
+let confirmComponent: Component
 export function registerConfirmComponent(component: Component) {
   confirmComponent = markRaw(component)
 }
 
 export async function confirm(options: ConfirmOptions): Promise<ConfirmResult> {
-  if (!confirmComponent) return window.confirm(options.message) ? { options: {} } : false
   const result = await openDialog<{ options: Record<string, boolean> }>(confirmComponent, { ...options })
   return result ?? false
 }
@@ -66,13 +75,29 @@ export interface Toast {
 
 export const toastState = reactive({ toasts: [] as Toast[] })
 
-export function toast(kind: ToastKind, title: string, message?: string, taskId?: string, timeout = kind === 'error' ? 9000 : 4500) {
+const timers = new Map<number, { timer: ReturnType<typeof setTimeout>; timeout: number }>()
+
+function countDown(id: number, timeout: number) {
+  timers.set(id, { timeout, timer: setTimeout(() => dismissToast(id), timeout) })
+}
+
+export function toast(kind: ToastKind, title: string, message?: string, taskId?: string, timeout = kind === 'error' || taskId ? 9000 : 4500) {
   const id = nextId++
   toastState.toasts.push({ id, kind, title, message, taskId })
-  setTimeout(() => dismissToast(id), timeout)
+  countDown(id, timeout)
+}
+
+/** A toast someone is pointing at or has focus in stays until they leave it. */
+export function holdToast(id: number, held: boolean) {
+  const running = timers.get(id)
+  if (!running) return
+  clearTimeout(running.timer)
+  if (!held) countDown(id, running.timeout)
 }
 
 export function dismissToast(id: number) {
+  clearTimeout(timers.get(id)?.timer)
+  timers.delete(id)
   const index = toastState.toasts.findIndex((t) => t.id === id)
   if (index !== -1) toastState.toasts.splice(index, 1)
 }
@@ -97,7 +122,7 @@ export async function run<T>(title: string, action: () => Promise<T>, options: {
     const taskId = (result as any)?.task as string | undefined
     if (taskId) {
       if (options.openLog) openTaskLog(taskId)
-      else if (!options.quiet) toast('info', title, 'Task started', taskId, 3500)
+      else if (!options.quiet) toast('info', title, 'Task started', taskId)
     } else if (!options.quiet) {
       toast('success', title)
     }
@@ -106,4 +131,21 @@ export async function run<T>(title: string, action: () => Promise<T>, options: {
     toast('error', title, errorMessage(e))
     return undefined
   }
+}
+
+export interface AskOptions {
+  title: string
+  label: string
+  hint?: string
+  confirmText: string
+  value?: string
+  multiline?: boolean
+}
+let promptComponent: Component
+export function registerPromptComponent(component: Component) {
+  promptComponent = markRaw(component)
+}
+/** Ask for one piece of text. `undefined` when the dialog was cancelled. */
+export function ask(options: AskOptions): Promise<string | undefined> {
+  return openDialog<string>(promptComponent, options as unknown as Record<string, unknown>)
 }

@@ -46,6 +46,9 @@ export async function closeDialogs(page) {
     if (!(await dialogs.count())) return
     await page.keyboard.press('Escape')
     await page.waitForTimeout(250)
+    // A form someone began to fill in asks first.
+    const discard = page.getByRole('button', { name: 'Discard', exact: true })
+    if (await discard.count()) await discard.click()
   }
 }
 
@@ -64,7 +67,7 @@ export async function headerMenu(page, menu, item) {
 
 /** A header action button (primary group) by its title. */
 export function headerAction(page, title) {
-  return page.locator('section > div').first().getByRole('button', { name: title, exact: true })
+  return page.locator('main > div').first().getByRole('button', { name: title, exact: true })
 }
 
 /** Wait for a toast with `title` (and return its text). */

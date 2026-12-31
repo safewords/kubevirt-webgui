@@ -83,6 +83,7 @@ test('configure, validate, save and remove on a bridged interface', { timeout: 3
   await page.waitForTimeout(1500)
   await card().getByLabel('lan').uncheck()
   await card().getByRole('button', { name: 'Remove', exact: true }).click()
+  await gui.confirm()
   await waitFor('the setting removed', async () => {
     const v = await get(gw, { ...VM, namespace: ns.name, name: NAME })
     return v && !v.spec?.template?.metadata?.annotations?.[SPEC] ? v : null

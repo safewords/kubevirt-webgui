@@ -67,7 +67,7 @@ definition, so it can differ after the VM is deleted and recreated — anything
 pinned to a MAC (DHCP reservations, licences tied to hardware) wants an address
 written down instead. Type one and it is stored as `interfaces[].macAddress`,
 lowercased, with `-` accepted for `:`. The **Network** panel marks a MAC fixed
-that way with a star and says so in the cell's tooltip.
+that way with a star, which is explained under the table.
 
 ## Networks, at datacenter level
 
@@ -83,7 +83,7 @@ exposed.
 | CNI plugin | `type` in `spec.config`, or the `type` of its first `plugins[]` entry |
 | Bridge / device | the plugin's `bridge`, `master`, `device` or `ipam.type`, plus `· VLAN n` when the config sets one |
 | Resource | the `k8s.v1.cni.cncf.io/resourceName` annotation, for SR-IOV and other device-plugin networks |
-| VMs | how many VMs name this attachment, matching either `name` or `namespace/name` |
+| VMs | how many VMs name this attachment: as `namespace/name`, or as `name` alone from its own namespace |
 
 Config that is not JSON shows as `invalid JSON` rather than being hidden.
 
@@ -114,7 +114,7 @@ running instance reports, so a device attached outside the GUI still shows up.
 | Network | `pod network`, with the CIDR when `vmNetworkCIDR` is set, or `Multus <name>` |
 | Model | `virtio` unless the device says otherwise |
 | MAC address | reported by the instance, else the configured one; starred when fixed in the definition |
-| IP addresses | what the instance reports; `not running` with no instance, `none reported` with one |
+| IP addresses | what the instance reports; `not running` with no instance or one that has finished, `none reported` with one |
 | In guest | the interface name inside the guest, e.g. `eth0` — guest agent only |
 | Link | `up`, `down`, or the configured `state` |
 | Reported by | KubeVirt's `infoSource`, e.g. `domain, guest-agent` |
@@ -201,7 +201,8 @@ restarts, migrations and node reboots.
 **Save** writes the setting on the VM template, so every future instance
 carries it, and on the running instance, so it applies within one agent pass
 (15 s) instead of at the next start. Unticking every interface offers
-**Remove**, which takes it off both; the agent then removes its rules.
+**Remove**, which asks first, naming the VM and the client ranges that will stop
+being answered, and takes it off both; the agent then removes its rules.
 
 It is stored as an annotation, YAML or JSON:
 
@@ -304,28 +305,34 @@ worth copying, with a copy button each:
 |---|---|
 | `<service>.<namespace>.svc:<port>` | always — the in-cluster name |
 | `<external address>:<port>` | a LoadBalancer with an address, or `externalIPs` |
-| `<node address>:<nodePort>` | NodePort and LoadBalancer, using the first node's external address, or its internal one when it has none |
+| `<node address>:<nodePort>` | NodePort and LoadBalancer, using the external address of the first node that is ready, or its internal one when it has none |
 
-Deleting is the trash button in the **External address** column, with a
-confirmation naming what stops being reachable. **Expose** and delete are
+IPv6 addresses are written in brackets, and a port that answers over both TCP
+and UDP is listed once.
+
+Deleting is the **Delete** button at the end of the row, with a confirmation
+naming what stops being reachable. **Expose** and delete are
 greyed when `access.review` says you may not create or delete Services here.
 
 ### The Expose dialog
 
 | Field | Notes |
 |---|---|
-| **Service name** | Must be a DNS label. Defaults to `<vm>-ssh`, and follows the first preset you pick. |
+| **Service name** | Must be a DNS label. Defaults to `<vm>-ssh`, and follows the name of the first port until you type one. |
 | **Type** | `ClusterIP` — inside the cluster; `NodePort` — on every node's address; `LoadBalancer` — its own external address. |
-| **Requested address (optional, MetalLB)** | LoadBalancer only. Writes the annotation `metallb.universe.tf/loadBalancerIPs`; empty means the pool decides. |
+| **Requested address (optional, MetalLB)** | LoadBalancer only. Writes the annotation `metallb.universe.tf/loadBalancerIPs`; empty means the pool decides. One IPv4 or IPv6 address, or several with commas between them. |
 | **Ports** | Name, Port, Guest port, Protocol (TCP/UDP/SCTP) and, for NodePort and LoadBalancer, Node port. The presets SSH, RDP, HTTP, HTTPS and VNC (guest) add 22, 3389, 80, 443 and 5900. |
 
 A live YAML preview of the Service sits beside the form. What it creates is a
 plain Service with `selector: { vm.kubevirt.io/name: <vm> }` and the labels
 `app.kubernetes.io/managed-by: kubevirt-webgui` and
 `kubevirt-webgui/exposes: <vm>`. **Create service** stays disabled while the
-name is not a DNS label, there are no ports, a port is outside 1–65535, a node
-port is outside 30000–32767, a port name is not a DNS label, or two port names
-collide.
+name is not a DNS label, there are no ports, a port is not a whole number from 1
+to 65535, a port name is not a DNS label, two port names collide, the same port
+is there twice for one protocol, or the requested address is not an IP address.
+A port without a name gets a free one. A node port outside 30000–32767 is only
+pointed out: the range is a setting of the cluster, and the API server has the
+last word.
 
 Two things are worth knowing before exposing anything:
 
@@ -345,7 +352,8 @@ console — the console goes over the GUI's WebSocket and needs no Service. See
 
 VM → **Firewall** and namespace → **Firewall** are the same screen: a list of
 NetworkPolicy rules, laid out the way a Proxmox firewall lists them. The VM
-version narrows it to the policies that apply to that VM. Both panels are
+version narrows it to the policies whose selector matches the labels of that
+VM's launcher pod, `matchExpressions` included. Both panels are
 hidden entirely unless `networking.k8s.io/v1/networkpolicies` is in discovery.
 
 Each rule of each policy is one row:
@@ -354,7 +362,7 @@ Each rule of each policy is one row:
 |---|---|
 | Direction | `IN` for an Ingress rule, `OUT` for an Egress one |
 | Applies to | the policy's `podSelector`, read back as `all pods`, `all VMs`, `VM <name>`, or the raw labels |
-| Source / destination | the rule's peers: a CIDR with its exceptions, `ns <name>`, a pod selector, or `any` |
+| Source / destination | the rule's peers: a CIDR with its exceptions, `ns <name>`, `any namespace`, a pod selector, or `any` |
 | Ports | `TCP/22`, `UDP/53`, `TCP/8000-8080`, or `all ports` |
 | Policy | the NetworkPolicy's name |
 | Comment | the `kubevirt-webgui/comment` annotation, if there is one |
@@ -382,9 +390,9 @@ then dropped except what other policies allow. It changes nothing about egress.
 | **Direction** | `IN (ingress)` or `OUT (egress)`. |
 | **Action** | Fixed at `ACCEPT` and disabled: NetworkPolicy has no deny rules. |
 | **Applies to** | All VMs in the namespace (`kubevirt.io: virt-launcher`) or one VM (`vm.kubevirt.io/name`). |
-| **Source** / **Destination** | One or more peers: **Any**; **IP / CIDR** with an optional comma-separated except list; **Namespace**, matched on `kubernetes.io/metadata.name`; **Pods with labels**, as `app=web,tier=frontend`; or **VM in \<namespace\>**. |
+| **Source** / **Destination** | One or more peers: **Any**; **IP / CIDR** with an optional comma-separated except list; **Namespace**, matched on `kubernetes.io/metadata.name`; **Pods with labels**, as `app=web,tier=frontend`; or **VM in \<namespace\>**. **Any** stands alone, labels need at least one, and an exception has to lie within its range. |
 | **Ports** | Protocol and port, a range like `8000-8080`, a named port, or empty for every port. Presets: SSH, RDP, HTTP, HTTPS, DNS, VNC. |
-| **Rule name** | A DNS label; defaults to `fw-<vm|vms>-in-<random>`. |
+| **Rule name** | A DNS label; defaults to `fw-<vm|vms>-<in|out>-<random>`, and follows the VM and the direction until you type one. |
 | **Comment** | Stored as the `kubevirt-webgui/comment` annotation and shown in the table. |
 
 The generated NetworkPolicy is rendered beside the form as you type. The
@@ -436,11 +444,6 @@ NetworkPolicy does not see it at all.
   panel shows `pending…` and means it.
 - **The Firewall panels vanish without the NetworkPolicy API**, and do nothing
   without a CNI that enforces policies.
-- **A VM's Firewall panel can under-report.** It shows policies whose selector
-  is empty, is `kubevirt.io: virt-launcher`, or names that VM. A policy that
-  matches the launcher pod by some other label — `app=web`, or a
-  `matchExpressions` selector — applies to the VM but is not listed there. The
-  namespace's **Firewall** shows every policy.
 - **Deleting a Service does not tell the guest.** Existing connections are cut
   when the endpoints go, and the guest sees a reset, not a shutdown.
 

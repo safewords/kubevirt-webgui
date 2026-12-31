@@ -57,12 +57,24 @@ watches each namespace they can reach instead — the set of namespaces the
 cluster reported plus any added under [My Settings](#my-settings). A panel with
 nothing to show says so rather than looking empty by accident.
 
+### By keyboard and on a phone
+
+The resource tree is one Tab stop: the up and down arrows move through it, right
+and left open and close a branch, Home and End go to its ends, typing goes to
+the next name that starts with it, and Enter opens the page. The edges between
+the tree, the page and the task panel are Tab stops too, moved with the arrow
+keys.
+
+On a window narrower than 768 pixels the tree is behind the **Menu** button at
+the top, and a page's panels are a strip that scrolls sideways.
+
 ## Summary
 
 Two cards and a node table, meant to answer "is the cluster all right" without
 scrolling.
 
-**Health** reads the KubeVirt object at `kubevirt/kubevirt`. A `Degraded`
+**Health** reads the cluster's KubeVirt object, in whichever namespace it was
+installed. A `Degraded`
 condition of `True` is reported with its message; otherwise `Available` decides
 between "KubeVirt: all components ready" and the reason it is not available.
 When the object cannot be read the card distinguishes "KubeVirt is not
@@ -83,8 +95,8 @@ the API server address the gateway is talking to. Without metrics-server the
 gauges are blank rather than zero — see [Metrics](nodes.md#metrics).
 
 The node table repeats the columns of the [Nodes](#nodes) panel in short form.
-Status is `online`, `maintenance` (ready but cordoned) or `offline`; double-
-clicking a row opens that [node](nodes.md).
+Status is `online`, `maintenance` (ready but cordoned) or `offline`; clicking
+a name, or double-clicking a row, opens that [node](nodes.md).
 
 ## Nodes
 
@@ -144,11 +156,14 @@ makes the live object drift from the manifest that installed it, and the next
 reconcile fights the GUI. An emptied field is sent as `null`, so KubeVirt's
 own default applies again, and a field that was never set is left alone.
 
-Numeric fields are checked before anything is sent, then the patch is applied
-twice: once with `dryRun` for the API server to validate and reject, and then
-for real. Both go through `resource.patch`. If the object changed on the
-server while the form was open, a notice offers the choice between resetting
-to the server's version and overwriting those fields.
+Numeric fields must be whole numbers, which is checked before anything is
+sent. Then the patch is applied twice: once with `dryRun` for the API server
+to validate and reject, and then for real. Both go through `resource.patch`.
+If the object changed on the server while the form was open, a notice says so:
+resetting loads the server's version, and saving writes only the fields
+changed here, so the other changes stay.
+
+Leaving the panel with unsaved changes asks first.
 
 ### Changing a feature gate
 
@@ -189,7 +204,7 @@ A warnings count and the number of rows shown sit beside them. Columns are
 Last seen, Type, Object, Reason, Message, Source and Count; the count folds
 repeats, which is why a single noisy event does not flood the table.
 
-Double-clicking a row follows the involved object where the GUI has a screen
+Clicking an object, or double-clicking its row, follows the involved object where the GUI has a screen
 for it: VirtualMachine and VirtualMachineInstance go to the
 [VM](virtual-machines.md), Node to the [node](nodes.md), PersistentVolumeClaim
 and DataVolume to the [disk](storage.md), Namespace to the
@@ -202,7 +217,8 @@ view minus the namespaces the user cannot see.
 ## Storage
 
 Storage classes, CDI storage profiles and volume snapshot classes, cluster-
-wide and read-only; double-clicking any row opens its definition. The two
+wide and read-only; clicking a name, or double-clicking a row, opens its
+definition. The two
 default-class annotations are shown as a star:
 `storageclass.kubernetes.io/is-default-class` for the cluster default and
 `storageclass.kubevirt.io/is-default-virt-class` for the default used by VM
@@ -224,7 +240,7 @@ Four tabs; the last one viewed is remembered per browser.
 **Overview** answers "is my data safe?" first. A headline is built from the
 checks and the figures rather than the bare `HEALTH_` string — HEALTH_ERR from
 an old key type is called a housekeeping item, not data loss — e.g. *Data is
-available, with reduced redundancy: 1 OSD is down (on vulpes-lagopus); 1.7% of
+available, with reduced redundancy: 1 OSD is down (on plover); 1.7% of
 data copies are missing*. Under it:
 
 | Part | Shows |
@@ -290,11 +306,8 @@ policies that tune them. The panel is hidden unless the cluster serves
 `kubevirt.io/v1/virtualmachineinstancemigrations`.
 
 Columns: VM, Phase, Source, Target, Mode, Started, Duration, Progress, Policy.
-A migration counts as in progress while its phase is one of `Pending`,
-`Scheduling`, `Scheduled`, `PreparingTarget`, `TargetReady`, `Running`,
-`WaitingForSync` or `Synchronizing`; those rows show live progress and a
-**Cancel** button, which calls `vm.migrate.cancel` and leaves the VM running on
-its source node. A failed migration shows its `failureReason` beside the
+A migration counts as in progress until its phase is `Succeeded` or `Failed`;
+those rows show live progress and a **Stop** button, which asks first, calls `vm.migrate.cancel` and leaves the VM running on its source node. A failed migration shows its `failureReason` beside the
 phase.
 
 **Remove finished** deletes the records of migrations that have ended. It only
@@ -332,7 +345,8 @@ minimum CPU and memory it requires. The **Vendor** filter reads the
 `instancetype.kubevirt.io/vendor` label, so the common-instancetypes bundle can
 be separated from locally written ones, which show as `custom`.
 
-The panel is read-only; double-clicking a row shows the full definition.
+The panel is read-only; clicking a name, or double-clicking a row, shows the
+full definition.
 Create and edit them with `kubectl`. A VM that references an instance type or
 preference picks up changes to it when it is restarted, not while it runs.
 
@@ -355,7 +369,7 @@ they can be told apart at a glance.
 `kubevirt-webgui/description` annotation, which is also what the list reads —
 and any labels. Deleting a namespace destroys everything in it; the dialog
 names how many VMs and disks that is and requires the namespace name to be
-typed before it will proceed. Both buttons are disabled without `create` and
+typed before it will proceed, and warns about a system namespace. Both buttons are disabled without `create` and
 `delete` on `namespaces`.
 
 An account that cannot list namespaces sees only the namespaces this browser
@@ -379,7 +393,7 @@ virtualisation-relevant resources against the verbs `list`, `get`, `create`,
 start, stop, restart, pause, VNC, serial console and guest-agent subresources,
 migrations, snapshots, restores, clones, DataVolumes, disk uploads, persistent
 volume claims, services, secrets, role bindings and ServiceAccount tokens.
-Each cell is allowed, denied, or still being fetched. This is the same
+Each cell is allowed, not allowed, or not known yet. This is the same
 mechanism that greys out buttons elsewhere in the GUI, which is why a button is
 never enabled for an action the API server would refuse.
 
@@ -409,8 +423,10 @@ is labelled `app.kubernetes.io/managed-by: kubevirt-webgui` and given a
 generated name unless one is supplied.
 
 Removing a binding deletes it, which takes the permission away from every
-subject on it — the dialog names the role, the subjects and the scope for that
-reason. Access answers are cached for a minute, so a right granted or removed
+subject on it, so the dialog names the role, the subjects and the scope. When
+the binding is the signed-in user's own access, or makes someone
+`cluster-admin` of the whole cluster, the dialog warns of a lock-out and asks
+for the binding's name to be typed. Access answers are cached for a minute, so a right granted or removed
 here can take up to that long to show up in another browser's buttons.
 
 ### API tokens
@@ -431,7 +447,8 @@ minutes and 365 days.
 > The token is shown once and is not stored anywhere. It cannot be listed or
 > revoked individually — deleting the ServiceAccount revokes every token issued
 > for it, which is why the delete dialog says so and asks for the name to be
-> typed.
+> typed. Escape and a click beside the dialog do not close it once it shows a
+> token; **Done** does.
 
 The same token works with `kubectl`, with the API directly, and as a sign-in on
 this GUI's login screen; the dialog includes the two `kubectl config` commands

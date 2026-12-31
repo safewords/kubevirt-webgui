@@ -164,58 +164,59 @@ export function definePlugin(plugin: Plugin): Plugin {
   return plugin
 }
 
+/** A contribution: whose it is, and the one it stands in front of. */
+type Contributed<T> = T & { plugin: string; replaces?: Contributed<T> }
+
 /** Every contribution, reactive so a plugin loaded late appears at once. */
 export const registry = reactive({
-  plugins: [] as Array<Plugin & { source: 'builtin' | 'external'; active: boolean; error?: string }>,
-  kinds: {} as Record<string, KindDef & { plugin?: string }>,
-  panels: [] as Array<PanelDef & { plugin: string }>,
-  actions: [] as Array<ActionDef & { plugin: string }>,
-  treeViews: [] as Array<TreeViewDef & { plugin: string }>,
-  createItems: [] as Array<CreateItemDef & { plugin: string }>,
-  settings: [] as Array<SettingsSectionDef & { plugin: string }>,
+  plugins: [] as PluginEntry[],
+  kinds: {} as Record<string, Contributed<KindDef>>,
+  panels: [] as Array<Contributed<PanelDef>>,
+  actions: [] as Array<Contributed<ActionDef>>,
+  treeViews: [] as Array<Contributed<TreeViewDef>>,
+  createItems: [] as Array<Contributed<CreateItemDef>>,
+  settings: [] as Array<Contributed<SettingsSectionDef>>,
 })
-
-function apiFor(pluginId: string): PluginApi {
-  const raw = <T extends { component?: Component }>(def: T): T => (def.component ? { ...def, component: markRaw(def.component) } : def)
-  return {
-    kind(def) {
-      registry.kinds[def.id] = { ...def, status: def.status ? markRaw(def.status) : undefined, plugin: pluginId }
-    },
-    panel(def) {
-      registry.panels = registry.panels.filter((p) => !(p.kind === def.kind && p.id === def.id))
-      registry.panels.push({ ...raw(def), plugin: pluginId })
-    },
-    action(def) {
-      registry.actions = registry.actions.filter((a) => !(a.kind === def.kind && a.id === def.id))
-      registry.actions.push({ ...def, plugin: pluginId })
-    },
-    treeView(def) {
-      registry.treeViews = registry.treeViews.filter((t) => t.id !== def.id)
-      registry.treeViews.push({ ...def, plugin: pluginId })
-    },
-    createItem(def) {
-      registry.createItems = registry.createItems.filter((c) => c.id !== def.id)
-      registry.createItems.push({ ...def, plugin: pluginId })
-    },
-    settings(def) {
-      registry.settings = registry.settings.filter((s) => s.id !== def.id)
-      registry.settings.push({ ...raw(def), plugin: pluginId })
-    },
-  }
-}
 
 type PluginEntry = Plugin & { source: 'builtin' | 'external'; active: boolean; error?: string }
 
-/** Remove everything a plugin contributed. */
-function withdraw(pluginId: string) {
-  registry.panels = registry.panels.filter((p) => p.plugin !== pluginId)
-  registry.actions = registry.actions.filter((a) => a.plugin !== pluginId)
-  registry.treeViews = registry.treeViews.filter((t) => t.plugin !== pluginId)
-  registry.createItems = registry.createItems.filter((c) => c.plugin !== pluginId)
-  registry.settings = registry.settings.filter((c) => c.plugin !== pluginId)
-  for (const [id, kind] of Object.entries(registry.kinds)) {
-    if (kind.plugin === pluginId) delete registry.kinds[id]
+/** What is there without this plugin: the contribution itself, or one it replaced. */
+function without<T>(entry: Contributed<T> | undefined, plugin: string): Contributed<T> | undefined {
+  if (!entry) return undefined
+  const replaces = without(entry.replaces, plugin)
+  return entry.plugin === plugin ? replaces : { ...entry, replaces }
+}
+
+/** The list with this contribution in it, in the place of one with the same id. */
+function put<T extends { id: string; kind?: string }>(list: Array<Contributed<T>>, def: T, plugin: string): Array<Contributed<T>> {
+  const same = list.find((d) => d.kind === def.kind && d.id === def.id)
+  return [...list.filter((d) => d !== same), { ...def, plugin, replaces: without(same, plugin) }]
+}
+
+const shown = <T extends { component: Component }>(def: T): T => ({ ...def, component: markRaw(def.component) })
+
+function apiFor(plugin: string): PluginApi {
+  return {
+    kind(def) {
+      registry.kinds[def.id] = { ...def, status: def.status && markRaw(def.status), plugin, replaces: without(registry.kinds[def.id], plugin) }
+    },
+    panel: (def) => void (registry.panels = put(registry.panels, shown(def), plugin)),
+    action: (def) => void (registry.actions = put(registry.actions, def, plugin)),
+    treeView: (def) => void (registry.treeViews = put(registry.treeViews, def, plugin)),
+    createItem: (def) => void (registry.createItems = put(registry.createItems, def, plugin)),
+    settings: (def) => void (registry.settings = put(registry.settings, shown(def), plugin)),
   }
+}
+
+/** Remove everything a plugin contributed. What it had replaced comes back. */
+function withdraw(plugin: string) {
+  const rest = <T>(list: Array<Contributed<T>>) => list.flatMap((d) => without(d, plugin) ?? [])
+  registry.panels = rest(registry.panels)
+  registry.actions = rest(registry.actions)
+  registry.treeViews = rest(registry.treeViews)
+  registry.createItems = rest(registry.createItems)
+  registry.settings = rest(registry.settings)
+  registry.kinds = Object.fromEntries(rest(Object.values(registry.kinds)).map((kind) => [kind.id, kind]))
 }
 
 function activate(entry: PluginEntry, has: (spec: string) => boolean) {

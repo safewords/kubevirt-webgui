@@ -5,7 +5,10 @@ import { faCircleCheck, faCircleXmark, faCircleQuestion, faRotate, faUser } from
 import { gateway, errorMessage } from '@/api/gateway'
 import { useSession } from '@/stores/session'
 import { can } from '@/stores/access'
+import LoadError from '@/components/ui/LoadError.vue'
 import Notice from '@/components/ui/Notice.vue'
+import ScrollArea from '@/components/ui/ScrollArea.vue'
+import { plural } from '../helpers'
 
 const props = defineProps<{ namespaces: string[]; initial: string }>()
 const session = useSession()
@@ -22,36 +25,37 @@ interface NonResourceRule {
   nonResourceURLs: string[]
 }
 
-const rules = ref<Rule[]>([])
-const nonResource = ref<NonResourceRule[]>([])
-const incomplete = ref(false)
-const evaluationError = ref<string | null>(null)
+interface Rules {
+  resourceRules: Rule[]
+  nonResourceRules: NonResourceRule[]
+  incomplete: boolean
+  evaluationError?: string
+}
+
+/** Of the namespace shown, or `null`: another namespace's rules must never stand in for them. */
+const rules = ref<Rules | null>(null)
 const error = ref<string | null>(null)
-const loading = ref(false)
 const filter = ref('')
 
 async function load() {
-  if (!namespace.value) return
-  loading.value = true
+  const asked = namespace.value
+  rules.value = null
   error.value = null
   try {
-    const status = await gateway.call<any>('access.rules', { namespace: namespace.value })
-    rules.value = status?.resourceRules ?? []
-    nonResource.value = status?.nonResourceRules ?? []
-    incomplete.value = !!status?.incomplete
-    evaluationError.value = status?.evaluationError ?? null
+    const status = await gateway.call<Partial<Rules> | null>('access.rules', { namespace: asked })
+    if (asked !== namespace.value) return
+    rules.value = { resourceRules: [], nonResourceRules: [], incomplete: false, ...status }
   } catch (e) {
-    error.value = errorMessage(e)
-  } finally {
-    loading.value = false
+    if (asked === namespace.value) error.value = errorMessage(e)
   }
 }
 watch(namespace, load, { immediate: true })
 
 const shownRules = computed(() => {
   const q = filter.value.trim().toLowerCase()
-  if (!q) return rules.value
-  return rules.value.filter((r) => [...(r.apiGroups ?? []), ...(r.resources ?? []), ...(r.verbs ?? []), ...(r.resourceNames ?? [])].some((x) => x.toLowerCase().includes(q)))
+  const all = rules.value?.resourceRules ?? []
+  if (!q) return all
+  return all.filter((r) => [...(r.apiGroups ?? []), ...(r.resources ?? []), ...r.verbs, ...(r.resourceNames ?? [])].some((x) => x.toLowerCase().includes(q)))
 })
 
 interface MatrixRow {
@@ -86,87 +90,92 @@ const MATRIX: MatrixRow[] = [
 ]
 const ALL_VERBS = ['list', 'get', 'create', 'update', 'patch', 'delete']
 
+const ANSWERS = {
+  yes: { icon: faCircleCheck, tone: 'text-ok', text: 'allowed' },
+  no: { icon: faCircleXmark, tone: 'text-fg-subtle', text: 'not allowed' },
+  unknown: { icon: faCircleQuestion, tone: 'animate-pulse text-fg-subtle', text: 'not known yet' },
+}
 function answer(row: MatrixRow, verb: string) {
   if (!row.verbs.includes(verb)) return null
-  return can({ verb, group: row.group, resource: row.resource, subresource: row.subresource, namespace: namespace.value })
+  const allowed = can({ verb, group: row.group, resource: row.resource, subresource: row.subresource, namespace: namespace.value })
+  return ANSWERS[allowed === undefined ? 'unknown' : allowed ? 'yes' : 'no']
 }
 </script>
 
 <template>
   <div class="space-y-4">
     <div class="flex flex-wrap items-center gap-2">
-      <span class="flex items-center gap-2 text-fg-muted"><Fa :icon="faUser" /> <span class="mono text-fg">{{ session.user?.username }}</span></span>
-      <span v-for="g in session.user?.groups ?? []" :key="g" class="chip mono">{{ g }}</span>
+      <span class="flex items-center gap-2 text-fg-muted"><Fa :icon="faUser" /> <span class="mono break-all text-fg">{{ session.user?.username }}</span></span>
+      <span v-for="g in session.user?.groups" :key="g" class="chip mono h-auto! min-h-5 break-all whitespace-normal!">{{ g }}</span>
       <label class="ml-auto flex items-center gap-2 text-fg-muted">
         Namespace
-        <select v-model="namespace" class="input w-56">
+        <select v-model="namespace" class="input w-56 max-w-full">
           <option v-for="ns in namespaces" :key="ns" :value="ns">{{ ns }}</option>
         </select>
       </label>
-      <button class="btn" :disabled="loading" @click="load"><Fa :icon="faRotate" :spin="loading" /> Refresh</button>
+      <button type="button" class="btn" @click="load"><Fa :icon="faRotate" :spin="!rules && !error" /> Refresh</button>
     </div>
 
     <section>
-      <h4 class="panel-title mb-2">Virtualization permissions in {{ namespace }}</h4>
-      <div class="overflow-auto rounded-md border border-line bg-surface-1">
+      <h2 class="panel-title mb-2">Virtualization permissions in {{ namespace }}</h2>
+      <ScrollArea class="relative" :label="`Virtualization permissions in ${namespace}`">
         <table class="table-dense">
           <thead>
             <tr>
-              <th>Resource</th>
-              <th v-for="verb in ALL_VERBS" :key="verb" class="w-20 text-center">{{ verb }}</th>
+              <th scope="col">Resource</th>
+              <th v-for="verb in ALL_VERBS" :key="verb" scope="col" class="w-20 text-center!">{{ verb }}</th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="row in MATRIX" :key="row.label">
-              <td>
+              <th scope="row" class="static! bg-transparent! font-normal! text-fg!">
                 {{ row.label }}
-                <span class="mono ml-1 text-xs text-fg-subtle">{{ row.group ? `${row.group}/` : '' }}{{ row.resource }}{{ row.subresource ? `/${row.subresource}` : '' }}</span>
-              </td>
+                <span class="mono ml-1 text-xs text-fg-muted">{{ row.group ? `${row.group}/` : '' }}{{ row.resource }}{{ row.subresource ? `/${row.subresource}` : '' }}</span>
+              </th>
               <td v-for="verb in ALL_VERBS" :key="verb" class="text-center">
-                <template v-if="answer(row, verb) !== null">
-                  <Fa v-if="answer(row, verb) === true" :icon="faCircleCheck" class="text-ok" :title="`${verb}: allowed`" />
-                  <Fa v-else-if="answer(row, verb) === false" :icon="faCircleXmark" class="text-fg-subtle" :title="`${verb}: denied`" />
-                  <Fa v-else :icon="faCircleQuestion" class="animate-pulse text-fg-subtle" />
-                </template>
+                <span v-if="answer(row, verb)" :title="answer(row, verb)!.text">
+                  <Fa :icon="answer(row, verb)!.icon" :class="answer(row, verb)!.tone" />
+                  <span class="sr-only">{{ answer(row, verb)!.text }}</span>
+                </span>
               </td>
             </tr>
           </tbody>
         </table>
-      </div>
+      </ScrollArea>
     </section>
 
     <section>
-      <div class="mb-2 flex items-center gap-2">
-        <h4 class="panel-title">Effective rules in {{ namespace }}</h4>
-        <span class="chip">{{ rules.length }}</span>
-        <input v-model="filter" class="input ml-auto w-56" placeholder="Filter rules" />
+      <div class="mb-2 flex flex-wrap items-center gap-2">
+        <h2 class="panel-title">Effective rules in {{ namespace }}</h2>
+        <span v-if="rules" class="chip">{{ rules.resourceRules.length }}</span>
+        <input v-model="filter" type="search" class="input ml-auto w-56" placeholder="Filter rules" aria-label="Filter rules" />
       </div>
-      <Notice v-if="error" kind="error">{{ error }}</Notice>
-      <Notice v-if="incomplete" kind="warning">The API server reports this list as incomplete{{ evaluationError ? `: ${evaluationError}` : '' }} — some authorizers (e.g. webhooks) cannot enumerate their rules.</Notice>
-      <div class="mt-2 overflow-auto rounded-md border border-line bg-surface-1">
+      <LoadError v-if="error" what="your permissions" :error="error" @retry="load" />
+      <Notice v-if="rules?.incomplete" kind="warning" class="mb-2">The API server says this list is not complete{{ rules.evaluationError ? `: ${rules.evaluationError}` : '' }}. Some authorizers, such as webhooks, cannot list their rules.</Notice>
+      <ScrollArea v-if="!error" class="relative" :label="`Effective rules in ${namespace}`">
         <table class="table-dense">
           <thead>
-            <tr><th class="w-64">API groups</th><th>Resources</th><th class="w-56">Names</th><th class="w-72">Verbs</th></tr>
+            <tr><th scope="col" class="w-64">API groups</th><th scope="col">Resources</th><th scope="col" class="w-56">Names</th><th scope="col" class="w-72">Verbs</th></tr>
           </thead>
           <tbody>
             <tr v-for="(rule, i) in shownRules" :key="i">
-              <td class="mono whitespace-normal">{{ (rule.apiGroups ?? []).map((g) => g || 'core').join(', ') }}</td>
-              <td class="mono whitespace-normal">{{ (rule.resources ?? []).join(', ') }}</td>
-              <td class="mono whitespace-normal text-fg-muted">{{ (rule.resourceNames ?? []).join(', ') || 'any' }}</td>
-              <td class="whitespace-normal">
+              <td class="mono whitespace-normal!">{{ (rule.apiGroups ?? []).map((g) => g || 'core').join(', ') }}</td>
+              <td class="mono min-w-48 whitespace-normal!">{{ (rule.resources ?? []).join(', ') }}</td>
+              <td class="mono whitespace-normal! text-fg-muted">{{ (rule.resourceNames ?? []).join(', ') || 'any' }}</td>
+              <td class="whitespace-normal!">
                 <span v-for="verb in rule.verbs" :key="verb" class="chip mr-1" :class="verb === '*' ? 'bg-accent-soft text-accent' : ''">{{ verb }}</span>
               </td>
             </tr>
             <tr v-if="!shownRules.length">
-              <td colspan="4" class="h-12 text-center text-fg-subtle">{{ loading ? 'Loading…' : 'No rules' }}</td>
+              <td colspan="4" class="h-12 text-center text-fg-muted">{{ !rules ? 'Loading…' : rules.resourceRules.length ? 'No rules match this filter' : 'You may do nothing in this namespace' }}</td>
             </tr>
           </tbody>
         </table>
-      </div>
-      <details v-if="nonResource.length" class="mt-2">
-        <summary class="cursor-pointer text-fg-muted">{{ nonResource.length }} non-resource URL rules</summary>
+      </ScrollArea>
+      <details v-if="rules?.nonResourceRules.length" class="mt-2">
+        <summary class="min-h-6 cursor-pointer text-fg-muted">{{ plural(rules.nonResourceRules.length, 'rule') }} for URLs that are not resources</summary>
         <div class="mt-1 space-y-1">
-          <div v-for="(r, i) in nonResource" :key="i" class="mono text-xs">{{ r.verbs.join(',') }} {{ r.nonResourceURLs.join(' ') }}</div>
+          <div v-for="(rule, i) in rules.nonResourceRules" :key="i" class="mono text-xs break-all">{{ rule.verbs.join(',') }} {{ rule.nonResourceURLs.join(' ') }}</div>
         </div>
       </details>
     </section>

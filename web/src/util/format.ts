@@ -1,12 +1,23 @@
 /** Formatting helpers shared by every screen. */
+import { ref } from 'vue'
 
-const BINARY = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB']
+const tick = ref(0)
+setInterval(() => tick.value++, 15_000)
+
+/** The time. What shows it is drawn again every 15 seconds, so that "5s ago" does not stay on a screen left open. */
+export function now(): number {
+  void tick.value
+  return Date.now()
+}
+
+const BINARY = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB', 'EiB']
 
 export function bytes(value: number | null | undefined, digits = 1): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—'
   let v = Math.abs(value)
   let unit = 0
-  while (v >= 1024 && unit < BINARY.length - 1) {
+  // By what will be shown: 1023.99 KiB would read "1024.0 KiB".
+  while (Number(v.toFixed(unit === 0 ? 0 : digits)) >= 1024 && unit < BINARY.length - 1) {
     v /= 1024
     unit++
   }
@@ -30,7 +41,8 @@ export function quantity(value: string | number | null | undefined): number {
 
 export function cores(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—'
-  if (value < 1) return `${(value * 1000).toFixed(0)}m`
+  const milli = Math.round(value * 1000)
+  if (milli < 1000) return `${milli}m`
   return `${value.toFixed(value < 10 ? 2 : 1)}`
 }
 
@@ -39,15 +51,16 @@ export function percent(value: number | null | undefined, digits = 1): string {
   return `${(value * 100).toFixed(digits)}%`
 }
 
-export function age(timestamp: string | number | null | undefined, now = Date.now()): string {
+export function age(timestamp: string | number | null | undefined, from = now()): string {
   if (!timestamp) return '—'
   const t = typeof timestamp === 'number' ? timestamp : Date.parse(timestamp)
   if (!Number.isFinite(t)) return '—'
-  return duration(Math.max(0, now - t))
+  return duration(from - t)
 }
 
 export function duration(ms: number): string {
-  const s = Math.floor(ms / 1000)
+  if (!Number.isFinite(ms)) return '—'
+  const s = Math.floor(Math.max(0, ms) / 1000)
   if (s < 60) return `${s}s`
   const m = Math.floor(s / 60)
   if (m < 60) return `${m}m${s % 60 ? ` ${s % 60}s` : ''}`
@@ -80,8 +93,9 @@ export function toDnsLabel(value: string): string {
   return value
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
+    .replace(/^-+/, '')
     .slice(0, 63)
+    .replace(/-+$/, '')
 }
 
 export function randomSuffix(length = 5): string {

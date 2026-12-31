@@ -5,23 +5,28 @@ import {
   faShieldHalved, faDice, faDog, faRotateRight,
 } from '@fortawesome/free-solid-svg-icons'
 import type { ObjectContext } from '@/plugins/registry'
-import { gateway, errorMessage } from '@/api/gateway'
+import { gateway, type RpcError } from '@/api/gateway'
 import { useInventory } from '@/plugins/core/inventory'
 import { can } from '@/stores/access'
-import { openDialog, run } from '@/services/dialogs'
-import { condition } from '@/util/kubevirt'
+import { openDialog } from '@/services/dialogs'
+import { condition, liveInstance } from '@/util/kubevirt'
+import DataTable, { type Column } from '@/components/ui/DataTable.vue'
 import DropdownMenu, { type MenuItem } from '@/components/ui/DropdownMenu.vue'
+import LoadError from '@/components/ui/LoadError.vue'
 import Notice from '@/components/ui/Notice.vue'
 import AddDiskDialog from './AddDiskDialog.vue'
 import {
-  editCpu, editDisk, editDisplay, editFirmware, editMachine, editMemory, editNic, editWatchdog, hardwareRows, removeDisk,
+  editCpu, editDisk, editDisplay, editFirmware, editMachine, editMemory, editNic, editWatchdog, hardwareRows, hasTpm, removeDisk,
   removeListDevice, removeNic, resizeDisk, setRng, setTpm, type HardwareRow,
 } from './hardware'
+import { isRunning, power } from './power'
 import { volumeInfo, volumesOf } from './spec'
-import { vmApi } from '@/api/k8s'
+import { held } from './update'
 
 const props = defineProps<{ ctx: ObjectContext }>()
 const inv = useInventory()
+/** For what outlives this screen: a dialog, and what it saves. */
+const mine = held(props.ctx)
 
 const vm = computed(() => props.ctx.object)
 const vmi = computed(() => props.ctx.related.vmi)
@@ -29,149 +34,131 @@ const usesInstancetype = computed(() => !!vm.value?.spec?.instancetype || !!vm.v
 
 // With an instance type or preference, the effective values only exist in the expanded spec.
 const expanded = ref<any>(null)
-const expandError = ref<string | null>(null)
-watch(
-  () => [usesInstancetype.value, vm.value?.metadata.resourceVersion] as const,
-  async ([uses]) => {
-    if (!uses || !vm.value) {
-      expanded.value = null
-      return
-    }
+const expandError = ref<RpcError | null>(null)
+/** The latest question asked. An answer to an earlier one is about an older VM. */
+let asked = 0
+async function expand() {
+  const question = ++asked
+  let answer = null
+  let failure: RpcError | null = null
+  if (usesInstancetype.value) {
     try {
-      expanded.value = await gateway.call('vm.expandSpec', { namespace: props.ctx.namespace, name: props.ctx.name })
-      expandError.value = null
+      answer = await gateway.call('vm.expandSpec', { namespace: props.ctx.namespace, name: props.ctx.name })
     } catch (e) {
-      expandError.value = errorMessage(e)
+      failure = e as RpcError
     }
-  },
-  { immediate: true },
-)
+  }
+  if (question !== asked) return
+  expanded.value = answer
+  expandError.value = failure
+}
+watch(() => usesInstancetype.value && vm.value!.metadata.resourceVersion, expand, { immediate: true })
 
-const spec = computed(() => (vm.value ? (expanded.value?.spec?.template?.spec ?? vm.value.spec?.template?.spec) : vmi.value?.spec) ?? {})
+const spec = computed(() => (vm.value ? (expanded.value ?? vm.value).spec?.template?.spec : vmi.value?.spec) ?? {})
 const pvcByName = computed(() => new Map(inv.pvcs.filter((p) => p.metadata.namespace === props.ctx.namespace).map((p) => [p.metadata.name, p])))
-const rows = computed(() => hardwareRows(spec.value, vmi.value, { pvc: (name) => pvcByName.value.get(name) ?? null }, !!vm.value?.spec?.instancetype))
+const rows = computed(() => hardwareRows(spec.value, liveInstance(vmi.value) ? vmi.value : null, { pvc: (name) => pvcByName.value.get(name) ?? null }, !!vm.value?.spec?.instancetype))
 
+const columns: Column<HardwareRow>[] = [
+  { key: 'label', label: 'Device', width: '18rem', sortable: false },
+  { key: 'value', label: 'Value', sortable: false, class: 'whitespace-normal py-1 break-words min-w-64' },
+]
 const selectedId = ref<string | null>(null)
 const selected = computed(() => rows.value.find((r) => r.id === selectedId.value) ?? null)
 
 const restartRequired = computed(() => condition(vm.value, 'RestartRequired'))
+const mayRestart = computed(() => isRunning(props.ctx) && can({ verb: 'update', group: 'subresources.kubevirt.io', resource: 'virtualmachines', subresource: 'restart', namespace: props.ctx.namespace, name: props.ctx.name }) === true)
 const mayEdit = computed(() => !!vm.value && can({ verb: 'patch', group: 'kubevirt.io', resource: 'virtualmachines', namespace: props.ctx.namespace, name: props.ctx.name }) === true)
 const devices = computed(() => vm.value?.spec?.template?.spec?.domain?.devices ?? {})
 
 const addItems = computed<MenuItem[]>(() => [
-  { id: 'disk', title: 'Hard Disk', icon: faHardDrive, run: () => openDialog(AddDiskDialog, { ctx: props.ctx }) },
-  { id: 'cdrom', title: 'CD/DVD Drive', icon: faCompactDisc, run: () => openDialog(AddDiskDialog, { ctx: props.ctx, cdrom: true }) },
-  { id: 'nic', title: 'Network Device', icon: faNetworkWired, run: () => editNic(props.ctx) },
-  { id: 'tpm', title: 'TPM State', icon: faShieldHalved, divider: true, disabled: !!devices.value.tpm, run: () => setTpm(props.ctx, true) },
-  { id: 'rng', title: 'VirtIO RNG', icon: faDice, disabled: !!devices.value.rng, run: () => setRng(props.ctx, true) },
-  { id: 'watchdog', title: 'Watchdog', icon: faDog, disabled: !!devices.value.watchdog, run: () => editWatchdog(props.ctx) },
+  { id: 'disk', title: 'Hard Disk', icon: faHardDrive, run: () => openDialog(AddDiskDialog, { ctx: mine }) },
+  { id: 'cdrom', title: 'CD/DVD Drive', icon: faCompactDisc, run: () => openDialog(AddDiskDialog, { ctx: mine, cdrom: true }) },
+  { id: 'nic', title: 'Network Device', icon: faNetworkWired, run: () => editNic(mine) },
+  { id: 'tpm', title: 'TPM State', icon: faShieldHalved, divider: true, disabled: hasTpm(devices.value), run: () => setTpm(mine, true) },
+  { id: 'rng', title: 'VirtIO RNG', icon: faDice, disabled: !!devices.value.rng, run: () => setRng(mine, true) },
+  { id: 'watchdog', title: 'Watchdog', icon: faDog, disabled: !!devices.value.watchdog, run: () => editWatchdog(mine) },
 ])
 
-function edit(row: HardwareRow | null) {
-  if (!row || !row.editable || !mayEdit.value) return
+function edit(row: HardwareRow) {
+  if (!row.editable || !mayEdit.value) return
   switch (row.kind) {
     case 'memory':
-      return editMemory(props.ctx)
+      return editMemory(mine)
     case 'cpu':
-      return editCpu(props.ctx)
+      return editCpu(mine)
     case 'firmware':
-      return editFirmware(props.ctx)
+      return editFirmware(mine)
     case 'machine':
-      return editMachine(props.ctx)
+      return editMachine(mine)
     case 'display':
-      return editDisplay(props.ctx)
+      return editDisplay(mine)
     case 'disk':
-      return editDisk(props.ctx, row.name!)
+      return editDisk(mine, row.name!)
     case 'nic':
-      return editNic(props.ctx, row.name)
+      return editNic(mine, row.name)
     case 'tpm':
-      return setTpm(props.ctx, true)
+      return setTpm(mine, true)
     case 'watchdog':
-      return editWatchdog(props.ctx)
+      return editWatchdog(mine)
   }
 }
 
-function remove(row: HardwareRow | null) {
-  if (!row || !row.removable || !mayEdit.value) return
+function remove(row: HardwareRow) {
   switch (row.kind) {
     case 'disk':
-      return removeDisk(props.ctx, row.name!, !!row.hotplugged)
+      return removeDisk(mine, row.name!, !!row.hotplugged)
     case 'nic':
-      return removeNic(props.ctx, row.name!)
+      return removeNic(mine, row.name!)
     case 'tpm':
-      return setTpm(props.ctx, false)
+      return setTpm(mine, false)
     case 'rng':
-      return setRng(props.ctx, false)
+      return setRng(mine, false)
     case 'watchdog':
-      return editWatchdog(props.ctx, true)
+      return editWatchdog(mine, true)
     case 'gpu':
-      return removeListDevice(props.ctx, 'gpus', row.name!, 'GPU')
+      return removeListDevice(mine, 'gpus', row.name!, 'GPU')
     case 'hostDevice':
-      return removeListDevice(props.ctx, 'hostDevices', row.name!, 'host device')
+      return removeListDevice(mine, 'hostDevices', row.name!, 'host device')
     case 'input':
-      return removeListDevice(props.ctx, 'inputs', row.name!, 'input device')
+      return removeListDevice(mine, 'inputs', row.name!, 'input device')
   }
 }
 
-function resize(row: HardwareRow | null) {
-  if (!row?.resizable) return
-  const claim = volumeInfo(volumesOf(vm.value?.spec?.template?.spec).find((v) => v.name === row.name)).claim
-  return resizeDisk(props.ctx, row.name!, claim ? (pvcByName.value.get(claim) ?? null) : null)
-}
-
-async function restart() {
-  await run(`Restart ${props.ctx.name}`, () => vmApi.action('restart', props.ctx.namespace!, props.ctx.name), { openLog: true })
-}
+/** The claim that a resize changes; the VM stays as it is. */
+const claim = computed(() => (selected.value?.resizable ? (pvcByName.value.get(volumeInfo(volumesOf(vm.value?.spec?.template?.spec).find((v) => v.name === selected.value!.name)).claim!) ?? null) : null))
+const mayResize = computed(() => !!claim.value && can({ verb: 'patch', group: '', resource: 'persistentvolumeclaims', namespace: props.ctx.namespace, name: claim.value.metadata.name }) === true)
 </script>
 
 <template>
   <div class="space-y-3 p-3">
     <Notice v-if="restartRequired?.status === 'True'" kind="warning" title="Pending changes">
-      <div class="flex items-center gap-3">
-        <span class="flex-1">{{ restartRequired.message ?? 'The VM definition changed; restart the VM to apply it.' }}</span>
-        <button class="btn btn-sm" @click="restart"><Fa :icon="faRotateRight" /> Restart now</button>
+      <div class="flex flex-wrap items-center gap-3">
+        <span class="min-w-0 flex-1 basis-48">{{ restartRequired.message || 'The VM definition changed; restart the VM to apply it.' }}</span>
+        <button type="button" class="btn btn-sm" :disabled="!mayRestart" @click="power(mine, 'restart')"><Fa :icon="faRotateRight" /> Restart now</button>
       </div>
     </Notice>
     <Notice v-if="usesInstancetype" kind="info">
       This VM takes {{ vm?.spec?.instancetype ? `its CPU and memory from instance type ${vm.spec.instancetype.name}` : '' }}{{ vm?.spec?.instancetype && vm?.spec?.preference ? ' and ' : '' }}{{ vm?.spec?.preference ? `device defaults from preference ${vm.spec.preference.name}` : '' }}. Values shown are the expanded result{{ vm?.spec?.instancetype ? '; change the instance type to resize it' : '' }}.
-      <span v-if="expandError" class="text-bad"> ({{ expandError }})</span>
     </Notice>
+    <LoadError v-if="expandError" what="what the instance type and preference come to" :error="expandError" @retry="expand" />
     <Notice v-if="!vm && vmi" kind="info">This is a standalone VirtualMachineInstance; its hardware cannot be changed.</Notice>
 
-    <div class="flex items-center gap-1.5">
+    <div class="flex flex-wrap items-center gap-1.5">
       <DropdownMenu :items="addItems" :icon="faPlus" title="Add" :disabled="!mayEdit" />
-      <button class="btn" :disabled="!mayEdit || !selected?.editable" @click="edit(selected)"><Fa :icon="faPenToSquare" /> Edit</button>
-      <button class="btn" :disabled="!mayEdit || !selected?.removable" @click="remove(selected)"><Fa :icon="faTrash" /> Remove</button>
-      <button class="btn" :disabled="!mayEdit || !selected?.resizable" @click="resize(selected)"><Fa :icon="faUpRightAndDownLeftFromCenter" /> Resize disk</button>
+      <button type="button" class="btn" :disabled="!mayEdit || !selected?.editable" @click="edit(selected!)"><Fa :icon="faPenToSquare" /> Edit</button>
+      <button type="button" class="btn" :disabled="!mayEdit || !selected?.removable" @click="remove(selected!)"><Fa :icon="faTrash" /> Remove</button>
+      <button type="button" class="btn" :disabled="!mayResize" @click="resizeDisk(mine, selected!.name!, claim)"><Fa :icon="faUpRightAndDownLeftFromCenter" /> Resize disk</button>
       <span v-if="vm && !mayEdit" class="ml-2 text-xs text-fg-subtle">Read-only: you may not change this VM.</span>
     </div>
 
-    <div class="overflow-auto rounded-md border border-line bg-surface-1">
-      <table class="table-dense">
-        <tbody>
-          <tr
-            v-for="row in rows"
-            :key="row.id"
-            class="cursor-pointer"
-            :class="{ selected: row.id === selectedId }"
-            @click="selectedId = row.id"
-            @dblclick="edit(row)"
-          >
-            <td class="w-72">
-              <span class="flex items-center gap-2.5">
-                <Fa :icon="row.icon" class="w-4 text-fg-muted" />
-                <span class="font-medium">{{ row.label }}</span>
-              </span>
-            </td>
-            <td class="max-w-0 truncate" :class="row.pending ? 'text-warn' : ''" :title="row.value">
-              {{ row.value }}
-              <span v-if="row.pending" class="chip ml-2 bg-warn/15 text-warn">after restart</span>
-              <span v-if="row.hotplugged" class="chip ml-2 bg-info/15 text-info">hot-plugged</span>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-    <p class="text-xs text-fg-subtle">Double-click a row to edit it. Most changes apply the next time the VM starts; disks can be hot-plugged into a running VM.</p>
+    <DataTable label="Hardware" :columns="columns" :rows="rows" :row-key="(r) => r.id" :selected="selectedId" @select="(r) => (selectedId = r.id)" @activate="edit">
+      <template #cell-label="{ row }"><Fa :icon="row.icon" class="w-4 text-fg-muted" /> {{ row.label }}</template>
+      <template #cell-value="{ row }">
+        <span :class="row.pending ? 'text-warn' : ''">{{ row.value }}</span>
+        <span v-if="row.pending" class="chip ml-2 bg-warn/15 text-warn">after restart</span>
+        <span v-if="row.hotplugged" class="chip ml-2 bg-info/15 text-info">hot-plugged</span>
+      </template>
+    </DataTable>
+    <p class="text-xs text-fg-subtle">Select a row to change it, or double-click it. Most changes apply the next time the VM starts; disks can be hot-plugged into a running VM.</p>
   </div>
 </template>

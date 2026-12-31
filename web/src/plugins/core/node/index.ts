@@ -6,7 +6,6 @@ import { defineComponent, h } from 'vue'
 import type { ObjectContext, PluginApi } from '@/plugins/registry'
 import { gateway } from '@/api/gateway'
 import { confirm, run } from '@/services/dialogs'
-import { useInventory } from '@/plugins/core/inventory'
 import { isTrue } from '@/util/kubevirt'
 import ResourceYaml from '@/components/common/ResourceYaml.vue'
 import NodeSummary from './NodeSummary.vue'
@@ -16,6 +15,7 @@ import NodeCapabilities from './NodeCapabilities.vue'
 import NodePods from './NodePods.vue'
 import NodeConditions from './NodeConditions.vue'
 import NodeEvents from './NodeEvents.vue'
+import { count, guestsLoaded, guestsOn, seesEveryGuest } from './guests'
 
 const NodeYaml = defineComponent({
   props: { ctx: { type: Object as () => ObjectContext, required: true } },
@@ -25,8 +25,18 @@ const NodeYaml = defineComponent({
 const cordoned = (ctx: ObjectContext) => !!ctx.object?.spec?.unschedulable
 const patchNode = (ctx: ObjectContext) => ({ verb: 'patch', group: '', resource: 'nodes', name: ctx.name })
 
-function guestsOn(node: string) {
-  return useInventory().vmis.filter((v) => v.status?.nodeName === node)
+/** Who a drain moves, who it leaves behind, and what this page cannot see. */
+export function drainMessage(name: string): string {
+  const guests = guestsOn(name)
+  const stuck = guests.filter((v) => !isTrue(v, 'LiveMigratable')).map((v) => `${v.metadata.namespace}/${v.metadata.name}`)
+  const lines = [`${name} is cordoned, so nothing new is placed on it. Then every VM that can live-migrate moves to another node and keeps running.`]
+  if (!guestsLoaded()) lines.push('The VMs have not been read yet, so how many are affected is not known.')
+  else {
+    lines.push(guests.length ? `${count(guests.length, 'VM')} here, of which ${guests.length - stuck.length} can move.` : 'No VMs run here.')
+    if (stuck.length) lines.push(`${stuck.length === 1 ? 'This one cannot live-migrate, and stays' : 'These cannot live-migrate, and stay'} until you deal with ${stuck.length === 1 ? 'it' : 'them'}: ${stuck.slice(0, 10).join(', ')}${stuck.length > 10 ? ` and ${stuck.length - 10} more` : ''}.`)
+    if (!seesEveryGuest()) lines.push('There may be more: you do not see the VMs of every namespace.')
+  }
+  return lines.join('\n\n')
 }
 
 export function setupNode(api: PluginApi) {
@@ -84,15 +94,9 @@ export function setupNode(api: PluginApi) {
     enabled: (ctx) => !!ctx.object,
     access: (ctx) => [patchNode(ctx), { verb: 'create', group: 'kubevirt.io', resource: 'virtualmachineinstancemigrations' }],
     run: async (ctx) => {
-      const guests = guestsOn(ctx.name)
-      const stuck = guests.filter((v) => !isTrue(v, 'LiveMigratable'))
-      const lines = [
-        `${ctx.name} is cordoned, then every live-migratable guest is migrated to another node.`,
-        guests.length ? `\n${guests.length} guest(s) run here${stuck.length ? `; ${stuck.length} cannot live-migrate (${stuck.map((v) => v.metadata.name).join(', ')}) and will stay until handled` : ''}.` : '\nNo guests run here.',
-      ]
       const result = await confirm({
         title: `Drain ${ctx.name}`,
-        message: lines.join(''),
+        message: drainMessage(ctx.name),
         confirmText: 'Drain',
         danger: true,
         options: [
@@ -100,7 +104,7 @@ export function setupNode(api: PluginApi) {
             key: 'evictPods',
             label: 'Also evict other pods',
             default: false,
-            hint: 'Uses the Eviction API, so PodDisruptionBudgets are respected. DaemonSet and static pods stay.',
+            hint: 'Uses the Eviction API, so PodDisruptionBudgets are respected. DaemonSet and static pods stay. A VM that cannot migrate may be shut down.',
           },
         ],
       })

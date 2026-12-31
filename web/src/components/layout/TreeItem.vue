@@ -1,75 +1,64 @@
 <script setup lang="ts">
+/** One line of the resource tree. The lines are siblings: how deep one is, `aria-level` says. */
 import { computed } from 'vue'
-import { useRouter } from 'vue-router'
 import { faChevronRight, faCircle, faPause, faExclamation, faArrowRightArrowLeft, faStop } from '@fortawesome/free-solid-svg-icons'
 import type { TreeNode } from '@/plugins/registry'
-import { useUi } from '@/stores/ui'
-import { routeTo } from '@/util/nav'
 
-const props = defineProps<{ node: TreeNode; depth: number; selected: string }>()
-const ui = useUi()
-const router = useRouter()
+const props = defineProps<{
+  node: TreeNode
+  depth: number
+  /** Whether its children are shown; without any it is neither. */
+  open?: boolean
+  place: [number, number]
+  /** It leads to the page on screen. */
+  selected: boolean
+}>()
+const emit = defineEmits<{ activate: []; toggle: [] }>()
 
-const hasChildren = computed(() => !!props.node.children?.length)
-const open = computed(() => ui.isOpen(props.node.key, props.depth))
-const key = computed(() => (props.node.to ? (props.node.to.kind === 'datacenter' ? 'datacenter' : [props.node.to.kind, props.node.to.namespace ?? '', props.node.to.name].join('/')) : null))
-const isSelected = computed(() => key.value !== null && key.value === props.selected)
+const BADGES = {
+  running: { icon: faCircle, class: 'text-ok text-[6px]', text: 'running' },
+  paused: { icon: faPause, class: 'text-warn text-[7px]', text: 'paused' },
+  error: { icon: faExclamation, class: 'text-bad text-[8px]', text: 'has a problem' },
+  warning: { icon: faExclamation, class: 'text-warn text-[8px]', text: 'needs attention' },
+  migrating: { icon: faArrowRightArrowLeft, class: 'text-info text-[7px]', text: 'migrating' },
+  pending: { icon: faCircle, class: 'text-info text-[6px] animate-pulse', text: 'in progress' },
+  stopped: { icon: faStop, class: 'text-fg-subtle text-[6px]', text: 'stopped' },
+}
+const badge = computed(() => props.node.badge && BADGES[props.node.badge])
 
-const badge = computed(() => {
-  switch (props.node.badge) {
-    case 'running':
-      return { icon: faCircle, class: 'text-ok text-[6px]' }
-    case 'paused':
-      return { icon: faPause, class: 'text-warn text-[7px]' }
-    case 'error':
-      return { icon: faExclamation, class: 'text-bad text-[8px]' }
-    case 'warning':
-      return { icon: faExclamation, class: 'text-warn text-[8px]' }
-    case 'migrating':
-      return { icon: faArrowRightArrowLeft, class: 'text-info text-[7px]' }
-    case 'pending':
-      return { icon: faCircle, class: 'text-info text-[6px] animate-pulse' }
-    case 'stopped':
-      return { icon: faStop, class: 'text-fg-subtle text-[6px]' }
-    default:
-      return null
-  }
-})
-
-function activate() {
-  if (props.node.to) router.push(routeTo(props.node.to, props.node.to.panel))
-  else if (hasChildren.value) ui.toggle(props.node.key, props.depth)
+function onClick(event: MouseEvent) {
+  // The second click of a double-click on a heading would fold it back.
+  if (props.node.to || event.detail < 2) emit('activate')
 }
 </script>
 
 <template>
-  <div role="treeitem" :aria-expanded="hasChildren ? open : undefined">
-    <div
-      class="group flex h-[26px] cursor-pointer items-center gap-1.5 pr-2"
-      :class="isSelected ? 'bg-selection text-fg' : 'hover:bg-surface-3'"
-      :style="{ paddingLeft: `${6 + depth * 14}px` }"
-      @click="activate"
-      @dblclick="hasChildren && ui.toggle(node.key, depth)"
-    >
-      <button
-        class="flex size-4 shrink-0 items-center justify-center text-[9px] text-fg-subtle hover:text-fg"
-        :class="hasChildren ? '' : 'invisible'"
-        tabindex="-1"
-        @click.stop="ui.toggle(node.key, depth)"
-      >
-        <Fa :icon="faChevronRight" class="transition-transform" :class="open ? 'rotate-90' : ''" />
-      </button>
-      <span class="relative flex size-4 shrink-0 items-center justify-center">
-        <Fa :icon="node.icon" :class="node.iconClass ?? 'text-fg-muted'" />
-        <span v-if="badge" class="absolute -right-1 -bottom-1 flex size-2.5 items-center justify-center rounded-full bg-surface-1">
-          <Fa :icon="badge.icon" :class="badge.class" />
-        </span>
+  <div
+    role="treeitem"
+    :aria-level="depth + 1"
+    :aria-posinset="place[0]"
+    :aria-setsize="place[1]"
+    :aria-expanded="open"
+    :aria-current="selected ? 'page' : undefined"
+    class="flex h-[26px] cursor-pointer items-center gap-1.5 pr-2"
+    :class="selected ? 'bg-selection font-medium text-fg shadow-[inset_3px_0_0_var(--accent)]' : 'hover:bg-surface-3'"
+    :style="{ paddingLeft: `${6 + depth * 14}px` }"
+    :title="node.label"
+    @click="onClick"
+    @dblclick="node.to && open !== undefined && emit('toggle')"
+  >
+    <!-- For the mouse. The keyboard has the arrow keys, and is told by aria-expanded. -->
+    <span class="-mx-1 flex size-6 shrink-0 items-center justify-center text-[9px] text-fg-subtle hover:text-fg" :class="open === undefined ? 'invisible' : ''" data-toggle @click.stop="emit('toggle')" @dblclick.stop>
+      <Fa :icon="faChevronRight" class="transition-transform" :class="open ? 'rotate-90' : ''" />
+    </span>
+    <span class="relative flex size-4 shrink-0 items-center justify-center">
+      <Fa :icon="node.icon" :class="node.iconClass ?? 'text-fg-muted'" />
+      <span v-if="badge" class="absolute -right-1 -bottom-1 flex size-2.5 items-center justify-center rounded-full bg-surface-1">
+        <Fa :icon="badge.icon" :class="badge.class" />
       </span>
-      <span class="truncate">{{ node.label }}</span>
-      <span v-if="node.hint" class="ml-auto truncate pl-2 text-[11px] text-fg-subtle">{{ node.hint }}</span>
-    </div>
-    <template v-if="hasChildren && open">
-      <TreeItem v-for="child in node.children" :key="child.key" :node="child" :depth="depth + 1" :selected="selected" />
-    </template>
+    </span>
+    <span class="truncate">{{ node.label }}</span>
+    <span v-if="badge" class="sr-only">, {{ badge.text }}</span>
+    <span v-if="node.hint" class="ml-auto truncate pl-2 text-[11px] text-fg-subtle"><span class="sr-only">, </span>{{ node.hint }}</span>
   </div>
 </template>

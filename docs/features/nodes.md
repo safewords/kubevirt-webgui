@@ -61,9 +61,9 @@ A node screen lives at `/c/node/<name>/<panel>` and registers these panels:
 
 ## Summary
 
-The left card is identity: status (`online`, `online (maintenance —
-cordoned)`, or `offline`), roles from `node-role.kubernetes.io/*` labels, how
-many guests run here, whether the node runs VMs at all, the host CPU model,
+The left card is identity: status (`online`, `online (cordoned for
+maintenance)`, `offline` or `offline (cordoned)`), roles from
+`node-role.kubernetes.io/*` labels, how many guests run here, whether the node runs VMs at all, the host CPU model,
 every address, the OS image, kernel, kubelet and container runtime versions,
 and how long ago the node joined.
 
@@ -74,11 +74,14 @@ used for the gauges rather than capacity because that is what the scheduler
 subtracts from.
 
 Below both, two charts plot CPU and memory over time from the `metrics.node`
-topic, keeping the last 720 samples.
+topic, keeping the last 720 samples. When there is nothing to plot, the panel
+says why: metrics-server has no measurements of this node, the last attempt
+failed and is being repeated, or the account may not read them.
 
 ## Guests
 
-The VMIs whose `status.nodeName` is this node, with vCPU, memory, IP
+The VMIs whose `status.nodeName` is this node, without those that have finished
+(`Succeeded` or `Failed`) and only wait to be cleaned up, with vCPU, memory, IP
 addresses, uptime and whether each one is live-migratable. The
 **Live migratable** column is the `LiveMigratable` condition: when it is not
 true the column shows the condition's reason, with the full message on hover.
@@ -87,7 +90,9 @@ reading before starting one.
 
 Each row has a **Migrate** button, disabled unless the VM is live-migratable
 and the account may create migrations in its namespace. **Migrate all** starts
-a migration for every live-migratable guest here. It does not cordon the node,
+a migration for every guest here that has such a button enabled and is not
+already on its way. The dialog says how many those are and how many stay, and
+afterwards how many migrations were started. It does not cordon the node,
 so the scheduler is free to place new VMs here while the old ones leave — the
 dialog says so and points at Drain, which is the operation that actually takes
 a node out of service.
@@ -133,8 +138,8 @@ icon and can still be removed, but the dialog warns that the next labeller pass
 will put them back. Editing them by hand only confuses the scheduler, which is
 why they are out of the way by default.
 
-Adding a label patches the Node; keys and values are validated against
-Kubernetes' own rules before the button enables.
+Adding a label patches the Node; keys and values, of labels and of taints, are
+validated against Kubernetes' own rules before the button enables.
 
 Taints are the other half of scheduling policy:
 
@@ -146,9 +151,13 @@ Taints are the other half of scheduling policy:
 
 > **`NoExecute` is destructive.** It evicts every pod on the node that does not
 > tolerate it, including virt-launcher pods, and a VM evicted this way is shut
-> down rather than migrated. The GUI asks for confirmation in those words
-> before adding one. To empty a node without losing guests, use
+> down rather than migrated. Choosing it shows how many VMs run here, and the GUI
+> asks for confirmation, with that number, before adding one. To empty a node without losing guests, use
 > [Drain](#cordon-uncordon-and-drain).
+
+Taints are one list on the Node, written as a whole. It is built from the node
+as it is at that moment and tried again when somebody else writes in between,
+so a taint that Kubernetes adds meanwhile is not lost.
 
 Both tables need `patch` on `nodes`; without it the panel is read-only and says
 so.
@@ -244,8 +253,10 @@ an evacuated node that quietly became schedulable again would fill up while the
 host was still being worked on. Uncordon it when the work is done.
 
 The confirmation dialog is built from the same facts before anything happens.
-It names how many guests run on the node and, if any of them cannot live-
-migrate, names those VMs and says they will stay until handled. A VM that
+It says how many guests run on the node and how many of them can move, names
+those that cannot live-migrate (the first ten) and says they stay until you deal
+with them. An account that does not see the VMs of every namespace is told that
+there may be more. A VM that
 refuses to migrate usually has a reason that no amount of retrying fixes — a
 disk with `ReadWriteOnce` access on non-shared storage, a host device or GPU
 passed through, an unmigratable network binding, or a CPU model the other nodes

@@ -25,6 +25,8 @@ src/                     the server
 web/                     the browser app
   src/plugins/core/      one directory per screen; this is where features live
   src/components/        shared UI
+  src/test/              an invented cluster, for stories and tests
+  .storybook/            Storybook's setup
   e2e/                   end-to-end tests, driving a real cluster
 charts/kubevirt-webgui/  the Helm chart
 deploy/                  the same deployment as plain manifests
@@ -81,10 +83,12 @@ cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 
-cd web && npm run typecheck && npm run build
+cd web && npm run typecheck && npm run coverage && npm run build
 ```
 
-CI runs exactly these, on every push and pull request. `rustfmt.toml` sets
+CI runs these on every push and pull request, except `npm run coverage`: that
+one renders every component in Chrome and runs in the pre-commit hook, which
+`npm ci` in `web/` switches on. See [Storybook](features/storybook.md). `rustfmt.toml` sets
 `max_width = 120` and `use_small_heuristics = "Max"`, which is what keeps the
 dense one-line style the code is written in from being exploded into a line per
 field.

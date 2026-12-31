@@ -1,5 +1,5 @@
 /**
- * Import from Proxmox VE — a Create menu entry opening the import wizard.
+ * Import from Proxmox VE: a Create menu entry opening the import wizard.
  * The server does the copying; see the `proxmox` backend extension.
  */
 import { faFileImport } from '@fortawesome/free-solid-svg-icons'

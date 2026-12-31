@@ -96,8 +96,9 @@ export const vmApi = {
   migrate(namespace: string, name: string, targetNode?: string) {
     return gateway.call<{ task: string }>('vm.migrate', { namespace, name, targetNode })
   },
-  delete(namespace: string, name: string, deleteDisks: boolean) {
-    return gateway.call<{ task: string }>('vm.delete', { namespace, name, deleteDisks })
+  /** `sharedToo` also deletes disks another VM uses, which the server keeps otherwise. */
+  delete(namespace: string, name: string, deleteDisks: boolean, sharedToo = false) {
+    return gateway.call<{ task: string }>('vm.delete', { namespace, name, deleteDisks, sharedToo: sharedToo || undefined })
   },
   snapshot(namespace: string, name: string, snapshot: string, description?: string, apiVersion?: string) {
     return gateway.call<{ task: string }>('vm.snapshot', { namespace, name, snapshot, description, apiVersion })

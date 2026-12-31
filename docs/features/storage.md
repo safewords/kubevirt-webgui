@@ -18,8 +18,8 @@ it. Nothing in this GUI writes image bytes to disk itself.
 ## Storage classes and profiles
 
 **Datacenter → Storage** is three tables: the cluster's StorageClasses, CDI's
-StorageProfiles, and the VolumeSnapshotClasses. It is read-only; double-click
-any row for the object's YAML.
+StorageProfiles, and the VolumeSnapshotClasses. It is read-only; click
+a name for the object's YAML.
 
 | Column | Where it comes from | Why it matters |
 |---|---|---|

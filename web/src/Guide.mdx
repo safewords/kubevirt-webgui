@@ -1,0 +1,132 @@
+import { Meta } from '@storybook/addon-docs/blocks'
+
+<Meta title="Guide" />
+
+# Guide
+
+This is every screen and part of kubevirt-webgui, a web console for virtual
+machines on Kubernetes. You can open each one alone, in every state it can be
+in, without a server and without a cluster.
+
+The machines, nodes and people you see are invented. Nothing here reaches a
+real cluster.
+
+## Run it
+
+You need Node 22 or newer and Google Chrome. The tests use the Chrome that is
+installed on your computer, so do not run `playwright install`.
+
+```sh
+cd web
+npm ci
+npm run storybook        # http://localhost:6006
+npm run test:stories     # every story, in Chrome
+npm test                 # the unit tests
+npm run coverage         # both, with the coverage figure
+```
+
+To run one file: `npx vitest run --project stories src/components/ui/Field.stories.ts`.
+
+## Find your way
+
+- **Views**: whole screens: the console, signing in, a guest's screen
+- **Layout**: the tree, the header, the task log, an object's panels
+- **UI**: buttons, dialogs, tables and forms that every screen uses
+- **Common**: YAML, events, conditions and progress
+- **Everything else**: the panels and dialogs of one kind of object
+
+**Controls** changes what a component is given. **Interactions** replays what a
+story does, step by step. **Accessibility** lists what it found. The toolbar
+switches the theme and the size of the screen. **Docs** has the component's
+properties.
+
+## Write a story
+
+Put it beside the component: `NodeSummary.vue` has `NodeSummary.stories.ts`.
+This is a real one, a little shortened:
+
+```ts
+import type { Meta, StoryObj } from '@storybook/vue3-vite'
+import { expect, waitFor } from 'storybook/test'
+import { theCluster } from '@/test/gateway'
+import { panel } from '@/test/story'
+import NodeSummary from './NodeSummary.vue'
+
+const meta = {
+  title: 'Node/NodeSummary',
+  component: NodeSummary as never,
+  render: panel(NodeSummary, { kind: 'node', name: 'heron' }),
+} satisfies Meta
+export default meta
+
+/** Cordoned from elsewhere while the page is open. */
+export const Cordoned: StoryObj = {
+  async play({ canvas }) {
+    await canvas.findByText('online')
+    theCluster().change({ apiVersion: 'v1', resource: 'nodes', name: 'heron' }, { spec: { unschedulable: true } })
+    await waitFor(() => expect(canvas.getByText('online (cordoned for maintenance)')).toBeVisible())
+  },
+}
+```
+
+- `panel(Component, { kind, name, namespace })` shows a panel with the live
+  object it gets in the app.
+- `dialog(Component)` opens a dialog from a button, as the app does. `closed`
+  records what it answered. Look for its content with `screen`.
+- Anything else needs only `args`.
+
+The `play` function uses the component as a person would and checks what comes
+of it. Give a component a story for each state people meet: usual, empty,
+loading, failed, without permission, with very long names, and on a phone when
+it looks different there.
+
+## The invented cluster
+
+Each story starts with a new cluster behind the app's own WebSocket protocol.
+It lists, watches, creates, changes and deletes like the real one, and answers
+in the same shapes. Three nodes and five machines are in it. A story changes
+its part of the world in `parameters.app`:
+
+- `objects: () => [...]`: what is in the cluster. Build on `usualObjects()`, `vm()`, `node()` and the rest of `src/test/fixtures/`
+- `gateway: { 'vm.guest': () => ({ ... }) }`: answers one call. `never` leaves it loading, `fail(403, 'Forbidden', '...')` refuses it
+- `denied: ['delete virtualmachines']`: what the signed-in person may not do. `*` stands for anything
+- `session: 'anonymous'`: nobody is signed in
+- `connection: 'lost'`: the server is gone. `'silent'` never says hello
+- `ui: { ... }`: the layout the browser remembers
+
+In a play function, `theCluster()` changes the cluster from outside, and
+`calls('resource.delete')` is what the app asked for. A few calls have no usual
+answer, such as Ceph and USB. A story that needs one gives it, often from a
+fixture that is already there. `src/test/gateway.ts` has the whole list.
+
+A console talks to an invented guest: `fixtures/vnc.ts` and
+`fixtures/serial.ts`.
+
+Never put a real name, address, token or cluster in a fixture. People have
+`example.com` addresses.
+
+## What fails a story
+
+- An error, or a check in `play` that does not hold.
+- A call that nothing answers.
+- An accessibility problem, in the light or the dark theme.
+- A misuse warning from Vue.
+- A picture that does not load, or anything fetched from another host.
+- Scrolling sideways at 320 pixels. Something wide belongs in a `ScrollArea`.
+
+Mend the component, not the story. If a rule truly does not apply, switch it
+off for that story alone and write down why.
+
+## Add a component
+
+1. Write `Thing.vue` and, beside it, `Thing.stories.ts`. A test fails while a
+   component has no stories.
+2. Use the shared parts: `Field` or `FormRow` for a labelled control,
+   `DataTable` or `ScrollArea` for a table, `Modal` for a dialog, `LoadError`
+   for something that did not load, `confirm()` and `ask()` for a question.
+3. Text is short and plain. A dialog says what will happen and names the
+   machine. Its button names the action.
+4. Run `npm run coverage`. Every line, branch and function must be covered.
+5. Commit. The hook runs all of it again and refuses what does not pass.
+
+More in `docs/features/storybook.md`.

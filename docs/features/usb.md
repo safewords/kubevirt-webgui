@@ -61,7 +61,8 @@ The same inventory is shown three ways:
 
 The datacenter panel opens with five counters: **Devices**, **Available**,
 **Attached**, **Nodes with devices** and **Claims waiting** — the last one
-counts claims whose phase is not `Attached`, and is amber while any are.
+counts claims whose phase is neither `Attached` nor `Leased`, and is amber
+while any are.
 
 The device table has these columns. The node's own panel drops **Node**,
 because it is the node you are looking at.
@@ -70,13 +71,13 @@ because it is the node you are looking at.
 |---|---|---|
 | **Device** | `spec.product`, else `spec.manufacturer`, with `spec.vendorId:spec.productId` | what the device says it is. A device that reports neither shows only the two IDs. |
 | **Serial** | `spec.serial` | the serial the device reports, if any. This is what decides whether a claim can follow the device — see [attaching](#attaching-a-device-to-a-vm). |
-| **Class** | `status.deviceClass`, else `status.interfaceClasses` joined | the USB class, which is the quickest way to tell a storage device from a radio. |
+| **Class** | `status.deviceClass`; `status.interfaceClasses` joined when that is `00`, which leaves it to each interface | the USB class, which is the quickest way to tell a storage device from a radio. |
 | **Node** | `status.node` | the node it is physically plugged into. |
 | **Port** | `status.portPath` | the port path on that node, which is how you tell two identical devices apart when neither has a serial. |
 | **Identity** | `spec.identity` | how atomic-usb can recognise this device again. Only a value beginning `Serial` is stable enough to follow across re-plugs. |
 | **Phase** | `status.phase` | `Available` is shown green, `Lost` red, anything else (including `Unplugged`) amber. |
 | **Last seen** | `status.lastSeen` | how long ago atomic-usb last saw the device, as "3m ago". |
-| **Attached to** | `status.attachedTo` | `namespace/vmName`, linked to that VM's **USB Devices** panel. Empty when the device is free. |
+| **Attached to** | `status.attachedTo` | `namespace/vmName`, linked to that VM's **USB Devices** panel. A device leased to a program outside KubeVirt shows that program, without a link. A dash when the device is free. |
 
 Device objects are named by atomic-usb, not by you — `usb-8087-0029-23f66d18`
 is a real one. The name is what a non-following claim pins itself to.
@@ -232,8 +233,8 @@ The datacenter panel's **Claims** table is the full view:
 | Column | Field |
 |---|---|
 | **Claim** | `namespace/name` |
-| **VM** | `spec.vmName`, linked to its USB panel |
-| **Phase** | `status.phase`, green on `Attached` and amber otherwise, with `status.message` as the tooltip |
+| **VM** | `spec.vmName`, linked to its USB panel; `spec.external.consumer` for a claim without a VM |
+| **Phase** | `status.phase`, green on `Attached` and `Leased` and amber otherwise, with `status.message` as the tooltip |
 | **Device** | `status.deviceName` — which device the selector actually matched |
 | **Selector** | `spec.selector` as `key=value` pairs |
 | **Path** | `status.sourceNode` → `status.connection.node` |
@@ -299,11 +300,10 @@ Two things to know before granting `usbdeviceclaims`:
 - **The forwarded traffic is not encrypted.** Everything the device carries
   crosses the pod network in the clear.
 
-**Known quirk:** the **Detach** button on the datacenter and node device tables
-is enabled by a `create usbdeviceclaims` check rather than a `delete` one, so a
-user granted delete but not create sees it greyed out. The buttons on the VM
-panel and the claims table are not gated at all — the API server refuses the
-delete, and the error arrives as a toast.
+Every **Attach** and **Detach** button follows these permissions. The device
+tables of the datacenter and of a node do not know the VM yet, so there
+**Attach** needs `create` in at least one namespace you can reach, and the
+dialog says so when the chosen VM is in a namespace where you may not.
 
 See also [virtual-machines.md](virtual-machines.md) for the VM panels,
 [datacenter.md](datacenter.md) for the datacenter screens, [tasks.md](tasks.md)

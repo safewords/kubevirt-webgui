@@ -3,7 +3,7 @@ import { faBuilding, faServer, faPlug } from '@fortawesome/free-solid-svg-icons'
 import { faUsb } from '@fortawesome/free-brands-svg-icons'
 import type { TreeNode, TreeViewDef } from '@/plugins/registry'
 import { useInventory } from '@/plugins/core/inventory'
-import { deviceLabel, useUsb } from './store'
+import { deviceLabel, holderOf, useUsb } from './store'
 
 export const usbTreeView: TreeViewDef = {
   id: 'usb',
@@ -22,12 +22,12 @@ export const usbTreeView: TreeViewDef = {
       const leaf: TreeNode = {
         key: `usb/${device.metadata.name}`,
         label: device.spec?.product ?? device.spec?.manufacturer ?? `${device.spec?.vendorId}:${device.spec?.productId}`,
-        hint: attached ? `→ ${attached.vmName}` : device.status?.portPath,
+        hint: attached ? `→ ${attached.vmName || holderOf(attached)}` : device.status?.portPath,
         icon: attached ? faPlug : faUsb,
         iconClass: device.status?.phase === 'Available' ? (attached ? 'text-accent' : 'text-fg') : 'text-fg-subtle',
         badge: device.status?.phase === 'Lost' ? 'error' : device.status?.phase === 'Unplugged' ? 'warning' : attached ? 'running' : undefined,
-        // Attached devices open their VM; free ones the node they are plugged into.
-        to: attached ? { kind: 'vm', name: attached.vmName, namespace: attached.namespace, panel: 'usb' } : device.status?.node ? { kind: 'node', name: device.status.node, panel: 'usb' } : undefined,
+        // Attached devices open their VM; the others the node they are plugged into.
+        to: attached?.vmName ? { kind: 'vm', name: attached.vmName, namespace: attached.namespace, panel: 'usb' } : device.status?.node ? { kind: 'node', name: device.status.node, panel: 'usb' } : undefined,
         tags: [deviceLabel(device), device.spec?.serial ?? ''].filter(Boolean),
       }
       const list = byNode.get(node) ?? []
