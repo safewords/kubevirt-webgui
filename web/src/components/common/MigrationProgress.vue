@@ -46,7 +46,7 @@ watch(
   },
   { immediate: true },
 )
-onBeforeUnmount(() => sub?.close())
+onBeforeUnmount(() => sub!.close())
 
 const transfer = computed(() => state.value?.transfer)
 const fraction = computed(() => {
@@ -72,12 +72,12 @@ const summary = computed(() => {
 <template>
   <template v-if="state?.migrating">
     <div v-if="compact" class="flex min-w-0 items-center gap-2" :title="summary">
-      <ProgressBar :value="fraction" size="sm" class="w-20 shrink-0" />
+      <ProgressBar :value="fraction" size="sm" :label="`Memory of ${name} copied`" class="w-20 shrink-0" />
       <span class="tabular-nums">{{ fraction === null ? '…' : `${Math.floor(fraction * 100)}%` }}</span>
       <span v-if="transfer?.transferRate" class="truncate text-fg-muted">{{ bytes(transfer.transferRate) }}/s</span>
     </div>
     <div v-else class="space-y-1.5" data-migration-progress>
-      <div class="flex items-baseline justify-between gap-3 text-[12px]">
+      <div class="flex flex-wrap items-baseline justify-between gap-x-3 text-[12px]">
         <span class="text-fg-muted">
           {{ state.sourceNode }} → {{ state.targetNode ?? 'choosing a node' }}{{ state.mode ? ` · ${state.mode}` : '' }}
         </span>
@@ -86,12 +86,12 @@ const summary = computed(() => {
           <span class="text-fg-muted">{{ summary || (state.unavailable ? '' : 'waiting for the first sample…') }}</span>
         </span>
       </div>
-      <ProgressBar :value="fraction" />
+      <ProgressBar :value="fraction" :label="`Memory of ${name} copied`" />
       <div v-if="transfer" class="flex flex-wrap gap-x-4 text-[12px] text-fg-muted tabular-nums">
         <span v-if="transfer.remaining !== undefined">Remaining {{ bytes(transfer.remaining) }}</span>
         <span v-if="transfer.processed !== undefined">Sent {{ bytes(transfer.processed) }}</span>
         <span v-if="transfer.dirtyRate !== undefined" :class="outpaced ? 'text-warn' : ''">
-          Guest dirtying {{ bytes(transfer.dirtyRate) }}/s{{ outpaced ? ' — faster than the transfer; consider auto-converge or post-copy' : '' }}
+          Guest dirtying {{ bytes(transfer.dirtyRate) }}/s{{ outpaced ? '. That is faster than the transfer, so it may never finish. Allow auto-converge or post-copy in the migration settings.' : '' }}
         </span>
       </div>
       <div v-if="state.unavailable" class="text-[12px] text-fg-subtle">Transfer figures unavailable: {{ state.unavailable }}</div>
