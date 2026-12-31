@@ -57,6 +57,17 @@ watches each namespace they can reach instead — the set of namespaces the
 cluster reported plus any added under [My Settings](#my-settings). A panel with
 nothing to show says so rather than looking empty by accident.
 
+### By keyboard and on a phone
+
+The resource tree is one Tab stop: the up and down arrows move through it, right
+and left open and close a branch, Home and End go to its ends, typing goes to
+the next name that starts with it, and Enter opens the page. The edges between
+the tree, the page and the task panel are Tab stops too, moved with the arrow
+keys.
+
+On a window narrower than 768 pixels the tree is behind the **Menu** button at
+the top, and a page's panels are a strip that scrolls sideways.
+
 ## Summary
 
 Two cards and a node table, meant to answer "is the cluster all right" without

@@ -52,7 +52,7 @@ times in milliseconds, a status, a closing message and, while it runs, its
 | `ok` | green tick | finished; last log line `TASK OK` |
 | `error` | red cross | failed; last log line `TASK ERROR: <message>`, and the message is the row's status |
 | `stopped` | grey stop | [stopped by the user](#stopping-a-task); last log line `TASK STOPPED by user request` |
-| `warning` | amber triangle | defined in the model and rendered by the browser, but no built-in extension produces one |
+| `warning` | amber triangle | ended in a way that needs a look. No built-in extension produces one; the browser shows it for a task that was running when [the server restarted](#where-tasks-live) |
 
 The failure message is always in the log as well as on the task, because the
 log is where a failure is explained: a `vm.migrate` that cannot be placed says
@@ -106,10 +106,12 @@ anything named `virt-launcher-*` — newest first, capped at 300 rows. It only
 watches while that tab is open and the panel is expanded, so leaving the panel
 on **Tasks** costs nothing.
 
-Drag the panel's top edge to resize it, or use the chevron to collapse it; the
-height and the open state are remembered in the browser.
+Drag the panel's top edge to resize it, or focus that edge and use the arrow
+keys. The chevron collapses it. The height and the open state are remembered in
+the browser. On a phone the panel starts collapsed, and a row is only its
+description and status; the viewer has the rest.
 
-**Double-click a row** to open the task viewer, a modal titled "Task viewer:
+**Click a task's description**, or double-click its row, to open the task viewer, a modal titled "Task viewer:
 `<description>`" with two tabs:
 
 - **Output** — the log, each line timestamped, auto-scrolling as lines arrive,
@@ -231,6 +233,8 @@ a task that is not there:
   created keep filling, because CDI is doing that, not the GUI. The VM's
   **Events** panel says as much where the history would be: "No tasks for this
   VM in this server's memory."
+  A browser that watched the task keeps its row, marked `warning`: "The server
+  was restarted while this task ran. Check the result."
 - **Each replica has its own list.** The chart runs one replica for this
   reason; scaling up scatters tasks across pods, and a browser only sees the
   ones belonging to the pod it is connected to.
