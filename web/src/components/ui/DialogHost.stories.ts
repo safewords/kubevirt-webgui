@@ -53,14 +53,36 @@ export const StaysWhilePointedAt: Story = {
   },
 }
 
+/** Nor while a keyboard is in it, even when the pointer has left. Dismissing it puts the focus back. */
+export const StaysWhileFocused: Story = {
+  async play({ canvas }) {
+    const field = canvas.getByLabelText('Search')
+    field.focus()
+    toast('success', 'Saved', undefined, undefined, 600)
+    const saved = await screen.findByText('Saved')
+    const button = screen.getByRole('button', { name: 'Dismiss' })
+    await userEvent.hover(saved)
+    button.focus()
+    await userEvent.unhover(saved)
+    await wait(1000)
+    await expect(saved).toBeVisible()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(screen.queryByText('Saved')).toBeNull())
+    await expect(field).toHaveFocus()
+  },
+}
+
 /** What a task did is one click away, and focus comes back to where it was. */
 export const OpensTheTaskLog: Story = {
-  async play() {
+  async play({ canvas }) {
     const user = await realUser()
+    canvas.getByLabelText('Search').focus()
     await run('Start web-1', async () => startTask('vm.start', { kind: 'vm', namespace: 'virtual-machines', name: 'web-1' }))
     await user.click(await screen.findByRole('button', { name: 'View task log' }))
     await expect(await screen.findByRole('dialog')).toBeVisible()
     await waitFor(() => expect(screen.queryByRole('button', { name: 'View task log' })).toBeNull())
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(canvas.getByLabelText('Search')).toHaveFocus())
   },
 }
 
