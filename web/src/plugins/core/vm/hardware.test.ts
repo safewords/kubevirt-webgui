@@ -146,3 +146,10 @@ it('leaves a VM without network once its last device is removed', async () => {
   }
   expect(spec().networks).toEqual([])
 })
+
+it('switches on a TPM that is written down but off', async () => {
+  await machine({ domain: { devices: { tpm: { enabled: false } } } })
+  expect(hardware.hardwareRows(spec(), null, { pvc: () => null }, false).some((r) => r.kind === 'tpm')).toBe(false)
+  await save(() => hardware.setTpm(ctx, true), { persistent: true })
+  expect(spec().domain.devices.tpm).toEqual({ persistent: true })
+})

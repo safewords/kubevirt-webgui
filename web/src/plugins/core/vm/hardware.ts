@@ -40,6 +40,9 @@ export interface HardwareRow {
 
 const watchdogModel = (watchdog: any) => Object.keys(watchdog).find((k) => k !== 'name') ?? 'i6300esb'
 
+/** A TPM can be written down and switched off. */
+export const hasTpm = (devices: any) => !!devices?.tpm && devices.tpm.enabled !== false
+
 interface Lookups {
   pvc: (name: string) => KObject | null
 }
@@ -167,7 +170,7 @@ export function hardwareRows(spec: any, vmi: KObject | null, lookups: Lookups, f
   for (const dev of devices.hostDevices ?? []) {
     rows.push({ id: `hostdev:${dev.name}`, kind: 'hostDevice', name: dev.name, icon: faMicrochip, label: `PCI/USB Device (${dev.name})`, value: dev.deviceName, editable: false, removable: true })
   }
-  if (devices.tpm && devices.tpm.enabled !== false) {
+  if (hasTpm(devices)) {
     rows.push({ id: 'tpm', kind: 'tpm', icon: faShieldHalved, label: 'TPM State', value: `v2.0${devices.tpm.persistent ? ', persistent' : ', ephemeral'}`, editable: true, removable: true })
   }
   if (devices.rng) {
@@ -525,7 +528,7 @@ export async function removeNic(ctx: ObjectContext, name: string) {
 }
 
 export async function removeListDevice(ctx: ObjectContext, list: 'gpus' | 'hostDevices' | 'inputs', name: string, label: string) {
-  const ok = await confirm({ title: `Remove ${label}`, message: `Remove ${label} ${name} from ${ctx.name}? Takes effect when the VM restarts.`, confirmText: 'Remove', danger: true })
+  const ok = await confirm({ title: `Remove ${label} ${name} from ${ctx.name}`, message: 'Takes effect when the VM restarts.', confirmText: 'Remove', danger: true })
   if (!ok) return
   await run(`Remove ${label}`, () =>
     updateTemplate(ctx, (spec) => {
@@ -537,7 +540,7 @@ export async function removeListDevice(ctx: ObjectContext, list: 'gpus' | 'hostD
 
 export async function setTpm(ctx: ObjectContext, add: boolean) {
   if (!add) {
-    const ok = await confirm({ title: 'Remove TPM', message: 'Remove the TPM? Anything sealed to it — BitLocker keys, measured boot — is lost.', confirmText: 'Remove', danger: true })
+    const ok = await confirm({ title: `Remove the TPM from ${ctx.name}`, message: 'Anything sealed to it — BitLocker keys, measured boot — is lost.', confirmText: 'Remove', danger: true })
     if (!ok) return
     await run('Remove TPM', () => updateTemplate(ctx, () => ({ domain: { devices: { tpm: null } } })))
     return
@@ -547,7 +550,7 @@ export async function setTpm(ctx: ObjectContext, add: boolean) {
     icon: faShieldHalved,
     current: () => ({ persistent: !!domainOf(ctx).devices?.tpm?.persistent }),
     fields: [{ key: 'persistent', label: 'Persistent', type: 'checkbox', hint: 'Keep TPM state across restarts (needs VM state storage configured in KubeVirt). Required by Windows 11 BitLocker.' }],
-    submit: (v: Record<string, any>) => updateTemplate(ctx, () => ({ domain: { devices: { tpm: { persistent: v.persistent || null } } } })),
+    submit: (v: Record<string, any>) => updateTemplate(ctx, () => ({ domain: { devices: { tpm: { enabled: null, persistent: v.persistent || null } } } })),
   })
   if (result) done('TPM')
 }
@@ -558,7 +561,7 @@ export async function setRng(ctx: ObjectContext, add: boolean) {
 
 export async function editWatchdog(ctx: ObjectContext, remove = false) {
   if (remove) {
-    const ok = await confirm({ title: 'Remove watchdog', message: 'Remove the watchdog device?', confirmText: 'Remove', danger: true })
+    const ok = await confirm({ title: `Remove the watchdog from ${ctx.name}`, message: 'Takes effect when the VM restarts. After that nothing acts when the guest stops responding.', confirmText: 'Remove', danger: true })
     if (ok) await run('Remove watchdog', () => updateTemplate(ctx, () => ({ domain: { devices: { watchdog: null } } })))
     return
   }

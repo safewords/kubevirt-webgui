@@ -14,7 +14,7 @@ import DropdownMenu, { type MenuItem } from '@/components/ui/DropdownMenu.vue'
 import Notice from '@/components/ui/Notice.vue'
 import AddDiskDialog from './AddDiskDialog.vue'
 import {
-  editCpu, editDisk, editDisplay, editFirmware, editMachine, editMemory, editNic, editWatchdog, hardwareRows, removeDisk,
+  editCpu, editDisk, editDisplay, editFirmware, editMachine, editMemory, editNic, editWatchdog, hardwareRows, hasTpm, removeDisk,
   removeListDevice, removeNic, resizeDisk, setRng, setTpm, type HardwareRow,
 } from './hardware'
 import { volumeInfo, volumesOf } from './spec'
@@ -65,7 +65,7 @@ const addItems = computed<MenuItem[]>(() => [
   { id: 'disk', title: 'Hard Disk', icon: faHardDrive, run: () => openDialog(AddDiskDialog, { ctx: mine }) },
   { id: 'cdrom', title: 'CD/DVD Drive', icon: faCompactDisc, run: () => openDialog(AddDiskDialog, { ctx: mine, cdrom: true }) },
   { id: 'nic', title: 'Network Device', icon: faNetworkWired, run: () => editNic(mine) },
-  { id: 'tpm', title: 'TPM State', icon: faShieldHalved, divider: true, disabled: !!devices.value.tpm, run: () => setTpm(mine, true) },
+  { id: 'tpm', title: 'TPM State', icon: faShieldHalved, divider: true, disabled: hasTpm(devices.value), run: () => setTpm(mine, true) },
   { id: 'rng', title: 'VirtIO RNG', icon: faDice, disabled: !!devices.value.rng, run: () => setRng(mine, true) },
   { id: 'watchdog', title: 'Watchdog', icon: faDog, disabled: !!devices.value.watchdog, run: () => editWatchdog(mine) },
 ])
