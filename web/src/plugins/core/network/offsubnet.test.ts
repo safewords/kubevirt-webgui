@@ -49,6 +49,11 @@ describe('what someone typed', () => {
     expect(['10.0.0.0/33', '10.0.0.0/', '10.0.0.0/8/8', '10.0.0.0/x', '2001:db8::/32', '/8'].some(isCidr)).toBe(false)
   })
 
+  it('has no leading zeros, which the node agent refuses', () => {
+    expect(isIpv4('10.0.0.01')).toBe(false)
+    expect(isCidr('10.01.0.0/24')).toBe(false)
+  })
+
   it('is a hardware address', () => {
     expect(isMac('02:00:00:00:00:FE')).toBe(true)
     expect(['02-00-00-00-00-fe', '02:00:00:00:00', '02:00:00:00:00:fg'].some(isMac)).toBe(false)

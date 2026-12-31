@@ -6,6 +6,7 @@
  */
 import { dump, load } from 'js-yaml'
 import type { KObject } from '@/api/types'
+import { parseIp } from './ip'
 
 /** On the VM's `spec.template.metadata`, so every VMI carries it. */
 export const SPEC_ANNOTATION = 'kubevirt-webgui/offsubnet-nat'
@@ -75,10 +76,8 @@ export function writeEntries(entries: NatEntry[]): string | null {
   return dump(clean, { flowLevel: 2, lineWidth: -1 })
 }
 
-const IPV4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/
-
 export function isIpv4(text: string): boolean {
-  return IPV4.test(text.trim())
+  return parseIp(text.trim())?.bits === 32
 }
 
 export function isCidr(text: string): boolean {
