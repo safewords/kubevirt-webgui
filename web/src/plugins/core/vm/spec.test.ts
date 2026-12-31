@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { copy, diskBus, diskType, interfaceBinding, networkLabel, nextName, validCpu, validName, validSize, volumeInfo } from './spec'
+import { copy, diskBus, diskType, interfaceBinding, networkLabel, nextName, validCpu, validName, validSize, validWhole, volumeInfo } from './spec'
 
 describe('volumeInfo', () => {
   it.each([
@@ -76,4 +76,10 @@ it('asks for a unit rather than taking a bare number for bytes', () => {
 it('takes a part of a CPU, and refuses none or a size', () => {
   for (const good of ['2', '0.5', '500m', ' 1 ']) expect(validCpu(good)).toBeNull()
   for (const bad of ['', '0', '2Gi', 'half']) expect(validCpu(bad)).toBe('Use a number of CPUs, e.g. 2 or 500m')
+})
+
+it('takes a whole number within its bounds', () => {
+  expect([validWhole(0, 0), validWhole(8, 1, 8)]).toEqual([null, null])
+  for (const bad of ['', 1.5, 0, 9] as const) expect(validWhole(bad, 1, 8)).toBe('Use a whole number, from 1 to 8')
+  expect(validWhole(-1, 0)).toBe('Use a whole number, 0 or more')
 })

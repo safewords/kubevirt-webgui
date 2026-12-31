@@ -118,6 +118,12 @@ export function validCpu(value: string): string | null {
   return /^\d+(\.\d+)?m?$/.test(value.trim()) && quantity(value) > 0 ? null : 'Use a number of CPUs, e.g. 2 or 500m'
 }
 
+/** A count someone typed: whole, and within what the setting takes. */
+export function validWhole(value: number | '', min: number, max = Infinity): string | null {
+  if (Number.isInteger(value) && Number(value) >= min && Number(value) <= max) return null
+  return `Use a whole number, ${max === Infinity ? `${min} or more` : `from ${min} to ${max}`}`
+}
+
 const DNS_LABEL = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/
 
 export function validName(value: string): string | null {

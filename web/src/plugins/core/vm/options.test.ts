@@ -58,3 +58,14 @@ it('takes only a mapping for affinity and only a list for tolerations', async ()
   expect([affinity({ podAffinity: {} }), affinity([]), affinity('text')]).toEqual([null, expect.stringMatching(/^Write a mapping/), expect.stringMatching(/^Write a mapping/)])
   expect([tolerations([]), tolerations({ key: 'a' })]).toEqual([null, expect.stringMatching(/^Write a list/)])
 })
+
+it('refuses a grace period or a host name the cluster would', async () => {
+  const { problem, edit, spec } = await screen()
+  expect([await problem('grace', 'seconds', ''), await problem('grace', 'seconds', 0), await problem('grace', 'seconds', 1.5)]).toEqual([null, null, 'Use a whole number, 0 or more'])
+  for (const key of ['hostname', 'subdomain']) {
+    expect([await problem('hostname', key, ''), await problem('hostname', key, ' web ')]).toEqual([null, null])
+    for (const bad of ['Web_1', 'w'.repeat(64)]) expect(await problem('hostname', key, bad)).toMatch(/^Lowercase letters/)
+  }
+  await edit('hostname', { hostname: ' web ' })
+  expect(spec()).toMatchObject({ hostname: 'web' })
+})

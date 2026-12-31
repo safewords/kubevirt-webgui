@@ -14,7 +14,7 @@ import { confirm, openDialog, run, toast } from '@/services/dialogs'
 import { bytes, quantity } from '@/util/format'
 import FormDialog from './FormDialog.vue'
 import NetworkDialog from './NetworkDialog.vue'
-import { copy, diskBus, diskType, disksOf, interfaceBinding, interfacesOf, networkLabel, networksOf, validSize, volumeInfo, volumesOf } from './spec'
+import { copy, diskBus, diskType, disksOf, interfaceBinding, interfacesOf, networkLabel, networksOf, validSize, validWhole, volumeInfo, volumesOf } from './spec'
 import { updateTemplate, updateVm } from './update'
 
 export type RowKind =
@@ -232,9 +232,9 @@ export async function editCpu(ctx: ObjectContext) {
       }
     },
     fields: [
-      { key: 'sockets', label: 'Sockets', type: 'number', min: 1, max: 64, validate: (v: number) => (v >= 1 ? null : 'At least 1') },
-      { key: 'cores', label: 'Cores per socket', type: 'number', min: 1, max: 256, validate: (v: number) => (v >= 1 ? null : 'At least 1') },
-      { key: 'threads', label: 'Threads per core', type: 'number', min: 1, max: 8, validate: (v: number) => (v >= 1 ? null : 'At least 1') },
+      { key: 'sockets', label: 'Sockets', type: 'number', min: 1, max: 64, validate: (v: number | '') => validWhole(v, 1, 64) },
+      { key: 'cores', label: 'Cores per socket', type: 'number', min: 1, max: 256, validate: (v: number | '') => validWhole(v, 1, 256) },
+      { key: 'threads', label: 'Threads per core', type: 'number', min: 1, max: 8, validate: (v: number | '') => validWhole(v, 1, 8) },
       {
         key: 'model',
         label: 'Type',

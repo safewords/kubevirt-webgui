@@ -12,7 +12,7 @@ import TagsDialog from './TagsDialog.vue'
 import BootOrderDialog from './BootOrderDialog.vue'
 import PlacementDialog from './PlacementDialog.vue'
 import YamlDialog from './YamlDialog.vue'
-import { disksOf, interfacesOf, validCpu, validSize } from './spec'
+import { disksOf, interfacesOf, validCpu, validName, validSize, validWhole } from './spec'
 import { replacing, updateTemplate, updateVm } from './update'
 import { SOFT_ANNOTATION, STRICT_ANNOTATION, isSoft, strictPlacement } from './placement'
 import type { KObject } from '@/api/types'
@@ -112,7 +112,7 @@ async function editGrace(ctx: ObjectContext) {
         min: 0,
         placeholder: '180 (default)',
         hint: 'Seconds a shutdown waits for the guest before pulling the plug.',
-        validate: (v: any) => (v === '' || Number(v) >= 0 ? null : 'Zero or more'),
+        validate: (v: number | '') => (v === '' ? null : validWhole(v, 0)),
       },
     ],
     submit: (v: Record<string, any>) => updateTemplate(ctx, () => ({ terminationGracePeriodSeconds: v.seconds === '' ? null : Number(v.seconds) })),
@@ -120,14 +120,16 @@ async function editGrace(ctx: ObjectContext) {
   if (result) saved('Shutdown timeout')
 }
 
+const hostLabel = (v: string) => (v.trim() ? validName(v.trim()) : null)
+
 async function editHostname(ctx: ObjectContext) {
   const result = await openDialog(FormDialog, {
     title: 'Hostname',
     icon: faIdCard,
     current: () => ({ hostname: specOf(ctx).hostname ?? '', subdomain: specOf(ctx).subdomain ?? '' }),
     fields: [
-      { key: 'hostname', label: 'Hostname', type: 'text', placeholder: ctx.name, validate: (v: string) => (!v || /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(v) ? null : 'A DNS label') },
-      { key: 'subdomain', label: 'Subdomain', type: 'text', placeholder: 'none', hint: 'With a headless service of the same name, gives the VM <hostname>.<subdomain>.<namespace>.svc.' },
+      { key: 'hostname', label: 'Hostname', type: 'text', placeholder: ctx.name, validate: hostLabel },
+      { key: 'subdomain', label: 'Subdomain', type: 'text', placeholder: 'none', validate: hostLabel, hint: 'With a headless service of the same name, gives the VM <hostname>.<subdomain>.<namespace>.svc.' },
     ],
     submit: (v: Record<string, any>) => updateTemplate(ctx, () => ({ hostname: v.hostname.trim() || null, subdomain: v.subdomain.trim() || null })),
   })
