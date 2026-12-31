@@ -55,7 +55,7 @@ const { status, message, connect, connected } = useConsole(props, {
 })
 
 /** A line of ours between the guest's. */
-const remark = (text: string) => term.writeln(`\r\n\x1b[90m[${text}]\x1b[0m`)
+const remark = (text: string) => term.writeln(`\r\n\x1b[38;2;154;163;173m[${text}]\x1b[0m`)
 watch(message, (text) => text && remark(text))
 
 onBeforeUnmount(() => {

@@ -152,7 +152,7 @@ async function copy() {
     </div>
     <Notice v-if="deleted" kind="warning">This object was deleted while you were editing, so there is nothing left to save to. Copy your text if you still need it.</Notice>
     <Notice v-if="stale" kind="warning">The object changed on the server while you were editing. Saving will be refused. Copy your changes, then discard them to load the new version.</Notice>
-    <Notice v-if="error" kind="error" :title="error.title"><div class="whitespace-pre-wrap">{{ error.text }}</div></Notice>
+    <Notice v-if="error" kind="error" :title="error.title"><div class="whitespace-pre-wrap" :class="{ mono: error.text.includes('\n') }">{{ error.text }}</div></Notice>
     <Notice v-if="!object && !editing" kind="empty">There is no object to show.</Notice>
     <div v-else class="min-h-0 flex-1">
       <YamlEditor ref="editor" v-model="text" :label="`${object ? nameOf(object) : 'The deleted object'} as YAML`" :readonly="!editing || busy" />
