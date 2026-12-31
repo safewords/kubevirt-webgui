@@ -144,7 +144,7 @@ export const OnlyAnInstance: Story = {
   args: { kind: 'vm', namespace: 'lab', name: 'bare', panel: undefined },
   parameters: { app: { objects: () => [...usualObjects(), vmi('bare', {}, 'lab')] } },
   async play() {
-    await expect(await screen.findByText(/^Only a VirtualMachineInstance of that name exists in lab/)).toBeVisible()
+    await expect(await screen.findByText(/^Only a VirtualMachineInstance of that name exists/)).toBeVisible()
   },
 }
 

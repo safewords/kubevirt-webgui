@@ -31,6 +31,16 @@ it('reads and changes objects', async () => {
   expect(calls('resource.logs')).toEqual([{ namespace: 'lab', name: 'pod-1', tailLines: 5 }])
 })
 
+it('sends no more than it was told', async () => {
+  await startApp({ objects: () => [vm('web-1', {}, 'lab')], gateway: { 'resource.logs': () => '' } })
+  await k8s.list(machines)
+  await k8s.delete(web)
+  await k8s.logs('lab', 'pod-1')
+  await vmApi.action('start', 'lab', 'web-2')
+  await vmApi.create({ metadata: { name: 'web-3' } })
+  expect(['resource.list', 'resource.delete', 'resource.logs', 'vm.start', 'vm.create'].map((name) => calls(name))).toEqual([[machines], [web], [{ namespace: 'lab', name: 'pod-1' }], [{ namespace: 'lab', name: 'web-2' }], [{ vm: { metadata: { name: 'web-3' } } }]])
+})
+
 it('asks for what a machine can do, by the names the server knows', async () => {
   const names = ['vm.guest', 'vm.screenshot', 'console.ticket']
   await startApp({ objects: () => [], gateway: Object.fromEntries(names.map((name) => [name, () => ({})])) })

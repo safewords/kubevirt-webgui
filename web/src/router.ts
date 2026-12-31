@@ -4,7 +4,8 @@ import { useSession } from '@/stores/session'
 import { gateway } from '@/api/gateway'
 import { focusHeading, insideApp } from '@/services/page'
 
-const Empty = { render: () => null }
+/** MainView reads the address itself, so nothing is shown for these by themselves. */
+const Empty = {}
 
 export function focusOnRouteChange(router: Router) {
   router.afterEach(async (to, from, failure) => {

@@ -5,11 +5,12 @@ import { useObject, useWatch } from '@/stores/watch'
 
 export function useObjectContext(props: { kind: string; name?: string; namespace?: string }) {
   const kind = computed(() => registry.kinds[props.kind])
-  const ref_ = computed(() => ({ name: props.name ?? '', namespace: props.namespace }))
+  // Every address of a kind that has a resource has a name in it.
+  const at = computed(() => ({ name: props.name!, namespace: props.namespace }))
 
-  const primary = useObject(() => (kind.value?.resource && props.name ? kind.value.resource(ref_.value) : null))
+  const primary = useObject(() => (kind.value?.resource?.(at.value) ?? null))
 
-  const relatedParams = computed(() => (kind.value?.related && props.name ? kind.value.related(ref_.value) : {}))
+  const relatedParams = computed(() => (kind.value?.related?.(at.value) ?? {}))
   // Up to four related watches; a kind names which keys fill them.
   const relatedKeys = computed(() => Object.keys(relatedParams.value).slice(0, 4))
   const slots = [0, 1, 2, 3].map((index) => useWatch(() => {

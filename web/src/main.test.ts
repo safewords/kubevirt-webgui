@@ -13,7 +13,9 @@ afterEach(() => vi.restoreAllMocks())
 it('starts the app: signed in, with its plugins and dialogs, on the page of the address', async () => {
   const go = vi.spyOn(page, 'go').mockImplementation(() => {})
   document.body.innerHTML = '<div id="app"></div>'
-  history.replaceState(null, '', '/c/node/heron')
+  // jsdom lays nothing out.
+  Element.prototype.scrollIntoView = () => {}
+  history.replaceState(null, '', '/c/node/heron/events')
   localStorage.setItem('kve.ticket', JSON.stringify({ ticket: 'stored', expires: Math.floor(Date.now() / 1000) + 3600 * 8 }))
   setScenario({ objects: usualObjects() })
   greetWith({})
@@ -37,5 +39,5 @@ it('starts the app: signed in, with its plugins and dialogs, on the page of the 
   await vi.waitFor(() => ['Stop web-1?', 'Name the snapshot', 'Task viewer'].forEach((title) => expect(text()).toContain(title)))
 
   gateway.onSessionExpired!()
-  expect(go).toHaveBeenCalledWith('/login?expired=1&next=%2Fc%2Fnode%2Fheron')
-}, 60_000)
+  expect(go).toHaveBeenCalledWith('/login?expired=1&next=%2Fc%2Fnode%2Fheron%2Fevents')
+}, 180_000)

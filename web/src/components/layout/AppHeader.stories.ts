@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
-import { expect, screen, spyOn, userEvent, waitFor } from 'storybook/test'
+import { faBox } from '@fortawesome/free-solid-svg-icons'
+import { expect, fn, screen, spyOn, userEvent, waitFor } from 'storybook/test'
 import { gateway } from '@/api/gateway'
+import { install } from '@/plugins/registry'
 import { page } from '@/services/page'
 import { hello } from '@/test/fixtures/session'
 import { losesConnection, PHONE, wentTo, withAddress } from '@/test/fixtures/shell'
@@ -52,6 +54,21 @@ export const AccountMenu: Story = {
   },
 }
 
+const added = fn()
+/** What a plugin adds comes after the built-in entries for a new machine. */
+export const CreateMenu: Story = {
+  beforeEach: () => {
+    added.mockClear()
+    install({ id: 'boxes', name: 'Boxes', setup: (api) => void api.createItem({ id: 'box', title: 'Add a box', icon: faBox, run: added }) }, 'external', () => true)
+  },
+  async play() {
+    await userEvent.click(await button('Create'))
+    await userEvent.click(await button('Add a box'))
+    await expect(added).toHaveBeenCalledTimes(1)
+    await expect(screen.queryByRole('button', { name: 'Add a box' })).toBeNull()
+  },
+}
+
 export const SignOut: Story = {
   async play() {
     const go = spyOn(page, 'go').mockImplementation(() => {})
@@ -84,6 +101,7 @@ export const Disconnected: Story = {
 /** Before the server has said anything. */
 export const Connecting: Story = {
   parameters: { app: { connection: 'silent', cold: true } },
+  beforeEach: () => void (gateway.hello.value = null),
   async play() {
     await expect(await screen.findByText('Connecting…')).toBeInTheDocument()
     await expect(screen.queryByRole('button', { name: 'Create' })).toBeNull()

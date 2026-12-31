@@ -53,7 +53,7 @@ export const useInventory = defineStore('inventory', () => {
   const migrationWatch = collection(() => (cluster.has('kubevirt.io/v1/virtualmachineinstancemigrations') ? 'kubevirt.io/v1' : null), 'kubevirt.io', 'virtualmachineinstancemigrations')
 
   const byName = (a: KObject, b: KObject) => a.metadata.name.localeCompare(b.metadata.name, undefined, { numeric: true })
-  const key = (o: KObject) => `${o.metadata.namespace ?? ''}/${o.metadata.name}`
+  const key = (o: KObject) => `${o.metadata.namespace}/${o.metadata.name}`
 
   const nodes = computed(() => [...nodesWatch.items.value].sort(byName))
   const vms = computed(() => [...vmsWatch.items.value].sort(byName))

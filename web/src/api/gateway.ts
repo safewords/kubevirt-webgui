@@ -183,7 +183,7 @@ class Gateway {
         this.ready = true
         for (const queued of this.queue.values()) socket.send(JSON.stringify(queued))
         this.queue.clear()
-        for (const sub of this.subs.values()) if (!sub.closed) this.sendSubscribe(sub)
+        for (const sub of this.subs.values()) this.sendSubscribe(sub)
         for (const waiter of this.helloWaiters.splice(0)) waiter(frame as Hello)
         this.startPing()
         break

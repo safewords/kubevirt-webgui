@@ -41,6 +41,12 @@ it('installs the built-in plugins, then the ones the server lists', async () => 
   expect(calls('cluster.discovery')).toHaveLength(1)
 })
 
+it('does not read the cluster again when that is done', async () => {
+  const { registry } = await load([], { cold: false })
+  expect(registry.plugins.map((p) => p.active)).toEqual([true, true])
+  expect(calls('cluster.discovery')).toEqual([])
+})
+
 it('goes on past one that does not load, and keeps its name with the reason', async () => {
   const [empty, broken] = [module('export default {}'), module("throw new Error('no such thing')")]
   const { registry } = await load([empty, broken, module("throw 'just text'"), good])

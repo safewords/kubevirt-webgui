@@ -74,3 +74,14 @@ it('forgets the answers for someone else, also the ones on their way', async () 
   expect(call).toHaveBeenCalledOnce()
   expect(can(start)).toBeUndefined()
 })
+
+it('does not take a failure for someone else as an answer', async () => {
+  let fail!: (error: Error) => void
+  call.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)))
+  can(start)
+  await vi.advanceTimersByTimeAsync(15)
+  resetAccess()
+  fail(new Error('lost'))
+  await vi.advanceTimersByTimeAsync(1)
+  expect(can(start)).toBeUndefined()
+})

@@ -121,6 +121,21 @@ describe('a task\'s log', () => {
     expect(t.byId.get('web-1')?.status).toBe('ok')
   })
 
+  it('has every line when two places read it at once', async () => {
+    const t = useTasks()
+    t.start()
+    const answers: Array<(value: unknown) => void> = []
+    details['web-1'] = () => new Promise((resolve) => answers.push(resolve))
+    const both = [t.loadLog('web-1'), t.loadLog('web-1')]
+    update(task('web-1'), line(2, 'scheduled'))
+    answers[0]({ task: task('web-1'), log: [line(1, 'Start lab/web-1')] })
+    await both[0]
+    update(task('web-1'), line(3, 'running'))
+    answers[1]({ task: task('web-1'), log: [line(1, 'Start lab/web-1')] })
+    await both[1]
+    expect(t.logs.get('web-1')!.map((l) => l.text)).toEqual(['Start lab/web-1', 'scheduled', 'running'])
+  })
+
   it('fills in what was written while the connection was lost', async () => {
     const t = useTasks()
     t.start()

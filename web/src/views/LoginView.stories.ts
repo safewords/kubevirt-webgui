@@ -174,11 +174,13 @@ export const Expired: Story = {
 export const Connecting: Story = {
   parameters: { route: '/login?next=/c/node/heron', app: { connection: 'silent' } },
   beforeEach: () => {
-    useSession().status = 'anonymous'
+    useSession().status = 'starting'
     gateway.hello.value = null
   },
   async play() {
-    await expect(screen.getByText('connecting…')).toBeVisible()
+    await expect(await screen.findByText('connecting…')).toBeVisible()
+    useSession().status = 'anonymous'
+    await wentTo('/login?next=/c/node/heron')
     useSession().$patch({ user, status: 'authenticated' })
     await wentTo('/c/node/heron')
   },

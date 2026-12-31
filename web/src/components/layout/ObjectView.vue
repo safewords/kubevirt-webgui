@@ -83,7 +83,7 @@ const menus = computed(() =>
 )
 const menuTitles: Record<string, string> = { power: 'Shutdown', console: 'Console', more: 'More' }
 
-const heading = computed(() => (kind.value?.heading ? kind.value.heading(ctx) : `${kind.value?.title ?? props.kind} ${props.name ?? ''}`))
+const heading = computed(() => kind.value!.heading?.(ctx) ?? `${kind.value!.title} ${props.name ?? ''}`)
 
 usePageTitle(() => [props.name ?? kind.value?.title, activePanel.value?.title])
 
@@ -164,7 +164,7 @@ watch(
         </div>
         <div v-else-if="kind.resource && ctx.synced && !ctx.object" class="p-4">
           <Notice kind="warning" :title="`There is no ${thing} ${name}`">
-            <template v-if="remains">Only a {{ remains }} of that name exists{{ namespace ? ` in ${namespace}` : '' }}, so there is nothing to manage here.</template>
+            <template v-if="remains">Only a {{ remains }} of that name exists, so there is nothing to manage here.</template>
             <template v-else>It may have been deleted or renamed{{ namespace ? `, or be in another namespace than ${namespace}` : '' }}.</template>
           </Notice>
         </div>

@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
+import { faServer } from '@fortawesome/free-solid-svg-icons'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { registry } from '@/plugins/registry'
 import { stoppedVm, usualObjects } from '@/test/fixtures/objects'
@@ -95,12 +96,12 @@ export const LeftAndBack: Story = {
   },
 }
 
-/** Without the built-in Type View it reads the first one there is. */
+/** Without the built-in Type View it reads the first one there is, here a plugin's. */
 export const AnotherView: Story = {
   async play() {
-    registry.treeViews = registry.treeViews.filter((v) => v.id === 'server')
+    registry.treeViews = [{ id: 'racks', title: 'Racks', plugin: 'racks', build: () => [{ key: 'rack/1', label: 'web rack', icon: faServer, to: { kind: 'node', name: 'heron' } }] }]
     await userEvent.type(field(), 'web')
-    await waitFor(() => expect(found()).toEqual(['web-1vm · virtual-machines']))
+    await waitFor(() => expect(found()).toEqual(['web racknode']))
   },
 }
 

@@ -33,6 +33,9 @@ describe('connecting', () => {
   it('knows its address, and is open once the server has said hello', async () => {
     expect(gateway.url()).toBe('ws://localhost:3000/ws')
     expect(gateway.url('/ws/console/abc')).toBe('ws://localhost:3000/ws/console/abc')
+    vi.stubGlobal('location', { protocol: 'https:', host: 'kve.example.com' })
+    expect(gateway.url()).toBe('wss://kve.example.com/ws')
+    vi.unstubAllGlobals()
     gateway.connect()
     gateway.connect()
     expect(sockets).toHaveLength(1)
@@ -305,6 +308,19 @@ it('connects again when the session gave no answer, and asks for nothing without
   socket().receive(hello)
   await settle()
   expect(sent().map((f) => f.topic)).toEqual(['tasks'])
+})
+
+it('connects once more, not twice, when the connection was lost while it asked for the session', async () => {
+  let fail!: (error: unknown) => void
+  gateway.onOpen = () => new Promise((_, reject) => (fail = reject))
+  await open()
+  const lost = fail
+  socket().drop()
+  await vi.advanceTimersByTimeAsync(500)
+  expect(sockets).toHaveLength(2)
+  lost({ code: 'Disconnected' })
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(sockets).toHaveLength(2)
 })
 
 it('can be told to connect afresh, at once', async () => {

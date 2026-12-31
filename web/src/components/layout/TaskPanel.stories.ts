@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { h } from 'vue'
-import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
 import { event, NAMESPACE, usualObjects } from '@/test/fixtures/objects'
 import { logged, PHONE, runningTask, task } from '@/test/fixtures/shell'
 import { calls, finishTask, startTask, theCluster } from '@/test/gateway'
@@ -50,6 +50,9 @@ export const Tasks: Story = {
     await userEvent.click(button('Start lab/web-1'))
     await viewer('Start lab/web-1')
     await closeIt()
+    // The clicks of a double-click opened it already: the line does not do so once more.
+    await fireEvent.dblClick(button('Start lab/web-1'))
+    await expect(screen.queryByRole('dialog')).toBeNull()
     await userEvent.dblClick((await row('Drain heron')).cells[2])
     await viewer('Drain heron')
     await closeIt()

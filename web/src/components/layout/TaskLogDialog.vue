@@ -48,7 +48,7 @@ watch(
     const box = lines.value?.parentElement
     const following = !box || box.scrollHeight - box.scrollTop - box.clientHeight < 40
     await nextTick()
-    if (following) lines.value?.parentElement!.scrollTo({ top: lines.value.scrollHeight })
+    if (following && lines.value) lines.value.parentElement!.scrollTop = lines.value.scrollHeight
   },
 )
 const tone = (text: string) => (text.startsWith('TASK ERROR') ? 'text-bad' : text.startsWith('TASK OK') ? 'text-ok' : '')
