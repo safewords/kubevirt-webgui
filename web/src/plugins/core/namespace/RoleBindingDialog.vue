@@ -2,6 +2,7 @@
 /** Grant a role in a namespace — Proxmox's "Add permission" on a pool. */
 import { computed, ref } from 'vue'
 import { faUserShield } from '@fortawesome/free-solid-svg-icons'
+import Field from '@/components/ui/Field.vue'
 import Modal from '@/components/ui/Modal.vue'
 import Notice from '@/components/ui/Notice.vue'
 import { k8s } from '@/api/k8s'
@@ -20,27 +21,33 @@ const ROLES = [
   { name: 'edit', hint: 'Kubernetes: change most objects' },
   { name: 'view', hint: 'Kubernetes: read most objects' },
 ]
+const SUBJECTS = {
+  User: { label: 'User name', hint: 'As the API server sees it, e.g. an OIDC email.' },
+  Group: { label: 'Group name', hint: null },
+  ServiceAccount: { label: 'ServiceAccount name', hint: null },
+}
 
 const role = ref(ROLES[0].name)
 const customRole = ref('')
-const subjectKind = ref<'User' | 'Group' | 'ServiceAccount'>('User')
+const subjectKind = ref<keyof typeof SUBJECTS>('User')
 const subjectName = ref('')
 const saNamespace = ref(props.namespace)
 const busy = ref(false)
 const error = ref<string | null>(null)
 
 const roleName = computed(() => (role.value === '__custom' ? customRole.value.trim() : role.value))
-const bindingName = computed(() => toDnsLabel(`kve-${roleName.value.replace(/[:.]/g, '-')}-${subjectKind.value === 'ServiceAccount' ? `${saNamespace.value}-` : ''}${subjectName.value}`).slice(0, 63).replace(/-+$/, ''))
-const ready = computed(() => !!roleName.value && !!subjectName.value.trim() && !!bindingName.value)
+const subject = computed(() =>
+  subjectKind.value === 'ServiceAccount'
+    ? { kind: 'ServiceAccount', name: subjectName.value.trim(), namespace: saNamespace.value.trim() }
+    : { kind: subjectKind.value, name: subjectName.value.trim(), apiGroup: 'rbac.authorization.k8s.io' },
+)
+const bindingName = computed(() => toDnsLabel(`kve-${roleName.value}-${subject.value.namespace ? `${subject.value.namespace}-` : ''}${subject.value.name}`).replace(/-+$/, ''))
+const ready = computed(() => !!roleName.value && !!subject.value.name)
 
 async function save() {
   error.value = null
   busy.value = true
   try {
-    const subject =
-      subjectKind.value === 'ServiceAccount'
-        ? { kind: 'ServiceAccount', name: subjectName.value.trim(), namespace: saNamespace.value.trim() }
-        : { kind: subjectKind.value, name: subjectName.value.trim(), apiGroup: 'rbac.authorization.k8s.io' }
     await k8s.create(
       { apiVersion: 'rbac.authorization.k8s.io/v1', resource: 'rolebindings', namespace: props.namespace },
       {
@@ -48,10 +55,10 @@ async function save() {
         kind: 'RoleBinding',
         metadata: { name: bindingName.value, namespace: props.namespace, labels: { 'app.kubernetes.io/managed-by': 'kubevirt-webgui' } },
         roleRef: { apiGroup: 'rbac.authorization.k8s.io', kind: 'ClusterRole', name: roleName.value },
-        subjects: [subject],
+        subjects: [subject.value],
       },
     )
-    toast('success', 'Permission added', `${subject.kind} ${subject.name} → ${roleName.value}`)
+    toast('success', 'Permission added', `${subject.value.kind} ${subject.value.name} → ${roleName.value}`)
     emit('close', true)
   } catch (e) {
     error.value = errorMessage(e)
@@ -65,37 +72,33 @@ async function save() {
   <Modal :title="`Add permission in ${namespace}`" :icon="faUserShield" width="560px" @close="emit('close')">
     <div class="space-y-3">
       <Notice v-if="error" kind="error">{{ error }}</Notice>
-      <div>
-        <label class="label">Role (ClusterRole)</label>
-        <select v-model="role" class="input">
-          <option v-for="r in ROLES" :key="r.name" :value="r.name">{{ r.name }} — {{ r.hint }}</option>
+      <Field v-slot="field" label="Role (ClusterRole)" :hint="ROLES.find((r) => r.name === role)?.hint">
+        <select v-bind="field" v-model="role" class="input">
+          <option v-for="r in ROLES" :key="r.name" :value="r.name">{{ r.name }}</option>
           <option value="__custom">Other ClusterRole…</option>
         </select>
-        <input v-if="role === '__custom'" v-model="customRole" class="input mono mt-2" placeholder="cluster role name" />
-      </div>
+      </Field>
+      <Field v-if="role === '__custom'" v-slot="field" label="ClusterRole name">
+        <input v-bind="field" v-model="customRole" class="input mono" />
+      </Field>
       <div class="grid gap-3 sm:grid-cols-[160px_1fr]">
-        <div>
-          <label class="label">Subject</label>
-          <select v-model="subjectKind" class="input">
-            <option value="User">User</option>
-            <option value="Group">Group</option>
-            <option value="ServiceAccount">ServiceAccount</option>
+        <Field v-slot="field" label="Subject">
+          <select v-bind="field" v-model="subjectKind" class="input">
+            <option v-for="(_, kind) in SUBJECTS" :key="kind" :value="kind">{{ kind }}</option>
           </select>
-        </div>
-        <div>
-          <label class="label">{{ subjectKind === 'ServiceAccount' ? 'ServiceAccount name' : subjectKind === 'Group' ? 'Group name' : 'User name (as the API server sees it, e.g. an OIDC email)' }}</label>
-          <input v-model="subjectName" class="input mono" />
-        </div>
+        </Field>
+        <Field v-slot="field" :label="SUBJECTS[subjectKind].label" :hint="SUBJECTS[subjectKind].hint">
+          <input v-bind="field" v-model="subjectName" class="input mono" />
+        </Field>
       </div>
-      <div v-if="subjectKind === 'ServiceAccount'">
-        <label class="label">ServiceAccount namespace</label>
-        <input v-model="saNamespace" class="input mono" />
-      </div>
-      <p class="text-xs text-fg-muted">Creates the RoleBinding <span class="mono">{{ bindingName || '…' }}</span>. You can only grant permissions you hold yourself.</p>
+      <Field v-if="subjectKind === 'ServiceAccount'" v-slot="field" label="ServiceAccount namespace">
+        <input v-bind="field" v-model="saNamespace" class="input mono" />
+      </Field>
+      <p class="text-xs break-words text-fg-muted">Creates the RoleBinding <span class="mono">{{ ready ? bindingName : '…' }}</span>. You can only grant permissions you hold yourself.</p>
     </div>
     <template #footer>
-      <button class="btn" @click="emit('close')">Cancel</button>
-      <button class="btn btn-primary" :disabled="busy || !ready" @click="save">Add</button>
+      <button type="button" class="btn" @click="emit('close')">Cancel</button>
+      <button type="button" class="btn btn-primary" :disabled="busy || !ready" @click="save">Add</button>
     </template>
   </Modal>
 </template>

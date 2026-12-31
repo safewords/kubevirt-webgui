@@ -4,56 +4,49 @@ import { computed, ref } from 'vue'
 import type { ObjectContext } from '@/plugins/registry'
 import type { KObject } from '@/api/types'
 import { useWatch } from '@/stores/watch'
+import DataTable, { type Column } from '@/components/ui/DataTable.vue'
+import LoadError from '@/components/ui/LoadError.vue'
 import { age, dateTime } from '@/util/format'
 
 const props = defineProps<{ ctx: ObjectContext }>()
 const events = useWatch(() => ({ apiVersion: 'v1', resource: 'events', namespace: props.ctx.name }))
 const warningsOnly = ref(false)
-const filter = ref('')
 
-const rows = computed(() => {
-  const q = filter.value.trim().toLowerCase()
-  return events.items.value
-    .filter((e: KObject) => !warningsOnly.value || e.type === 'Warning')
-    .filter((e: KObject) => !q || `${e.reason} ${e.message} ${e.involvedObject?.kind} ${e.involvedObject?.name}`.toLowerCase().includes(q))
-    .map((e: KObject) => ({ e, ts: Date.parse(e.lastTimestamp ?? e.eventTime ?? e.metadata.creationTimestamp ?? '') || 0 }))
-    .sort((a, b) => b.ts - a.ts)
-})
+const rows = computed(() => events.items.value.filter((e) => !warningsOnly.value || e.type === 'Warning'))
+const seen = (e: KObject) => Date.parse(e.lastTimestamp ?? e.eventTime ?? e.metadata.creationTimestamp ?? '') || 0
+
+const columns: Column<KObject>[] = [
+  { key: 'time', label: 'Last seen', value: seen },
+  { key: 'type', label: 'Type', value: (e) => e.type },
+  { key: 'reason', label: 'Reason', value: (e) => e.reason },
+  { key: 'object', label: 'Object', value: (e) => [e.involvedObject?.kind, e.involvedObject?.name].filter(Boolean).join('/') || undefined },
+  { key: 'message', label: 'Message', value: (e) => e.message },
+  { key: 'count', label: 'Count', align: 'right', value: (e) => e.count ?? e.series?.count ?? 1 },
+]
 </script>
 
 <template>
   <div class="space-y-2 p-3">
-    <div class="flex items-center gap-3">
-      <h3 class="panel-title">Events in {{ ctx.name }}</h3>
-      <label class="ml-auto flex items-center gap-1.5 text-fg-muted"><input v-model="warningsOnly" type="checkbox" class="accent-[var(--accent)]" /> Warnings only</label>
-      <input v-model="filter" class="input w-56" placeholder="Filter" />
-    </div>
-    <div class="overflow-auto rounded-md border border-line bg-surface-1">
-      <table class="table-dense">
-        <thead>
-          <tr>
-            <th class="w-32">Last seen</th>
-            <th class="w-20">Type</th>
-            <th class="w-44">Reason</th>
-            <th class="w-72">Object</th>
-            <th>Message</th>
-            <th class="w-14 text-right">Count</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="{ e, ts } in rows" :key="e.metadata.uid">
-            <td class="tabular-nums" :title="dateTime(ts)">{{ age(ts) }} ago</td>
-            <td :class="e.type === 'Warning' ? 'text-warn' : 'text-fg-muted'">{{ e.type }}</td>
-            <td class="truncate">{{ e.reason }}</td>
-            <td class="truncate text-fg-muted">{{ e.involvedObject?.kind }}/{{ e.involvedObject?.name }}</td>
-            <td class="max-w-0 truncate" :title="e.message">{{ e.message }}</td>
-            <td class="text-right tabular-nums">{{ e.count ?? e.series?.count ?? 1 }}</td>
-          </tr>
-          <tr v-if="!rows.length">
-            <td colspan="6" class="h-14 text-center text-fg-subtle">{{ events.error.value ? events.error.value.message : events.synced.value ? 'No events' : 'Loading…' }}</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+    <h2 class="panel-title">Events in {{ ctx.name }}</h2>
+    <LoadError v-if="events.error.value" what="the events" :error="events.error.value" @retry="events.retry" />
+    <DataTable
+      v-else
+      :label="`Events in ${ctx.name}`"
+      :columns="columns"
+      :rows="rows"
+      :row-key="(e) => e.metadata.uid"
+      filterable
+      :loading="!events.synced.value"
+      :default-sort="{ key: 'time', dir: 'desc' }"
+      :empty-text="warningsOnly ? 'No recent warnings' : 'No recent events (Kubernetes keeps them for about an hour)'"
+    >
+      <template #toolbar>
+        <label class="flex items-center gap-1.5 text-fg-muted"><input v-model="warningsOnly" type="checkbox" class="accent-[var(--accent)]" /> Warnings only</label>
+      </template>
+      <template #cell-time="{ value }"><span class="tabular-nums" :title="dateTime(value as number)">{{ age(value as number) }} ago</span></template>
+      <template #cell-type="{ value }"><span :class="value === 'Warning' ? 'text-warn' : 'text-fg-muted'">{{ value }}</span></template>
+      <template #cell-object="{ value }"><span class="text-fg-muted">{{ value ?? '—' }}</span></template>
+      <template #cell-message="{ value }"><span class="block max-w-[640px] truncate" :title="value as string">{{ value }}</span></template>
+    </DataTable>
   </div>
 </template>
