@@ -36,6 +36,27 @@ export const Default: Story = {
   },
 }
 
+/** Newer components count repeats in a series, and some events say next to nothing. */
+export const SeriesAndBareOnes: Story = {
+  parameters: {
+    app: {
+      objects: () => [
+        ...events(),
+        event('series', web, { reason: 'Repeating', count: null, firstTimestamp: null, lastTimestamp: null, eventTime: ago(5 * HOUR), series: { count: 31, lastObservedTime: ago(10_000) } }),
+        event('single', web, { reason: 'Once', count: null, firstTimestamp: null, lastTimestamp: null, eventTime: ago(20 * MINUTE) }),
+        event('created', web, { reason: 'OnlyCreated', lastTimestamp: null, metadata: { creationTimestamp: ago(2 * HOUR) } }),
+        event('bare', web, { reason: 'Bare', lastTimestamp: null, metadata: { creationTimestamp: null }, involvedObject: null }),
+      ],
+    },
+  },
+  async play({ canvas }) {
+    await waitFor(() => expect(column(canvas, 2)).toEqual(['Repeating', 'FailedCreate', 'Started', 'Once', 'ProvisioningSucceeded', 'OnlyCreated', 'Bare']))
+    await expect(column(canvas, 5)[0]).toBe('31')
+    await expect(column(canvas, 0)[6]).toBe('—')
+    await expect(column(canvas, 3)[6]).toBe('—')
+  },
+}
+
 export const Empty: Story = {
   parameters: { app: { objects: () => usualObjects().filter((o) => o.kind !== 'Event') } },
   async play({ canvas }) {

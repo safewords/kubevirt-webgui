@@ -13,7 +13,8 @@ const events = useWatch(() => ({ apiVersion: 'v1', resource: 'events', namespace
 const warningsOnly = ref(false)
 
 const rows = computed(() => events.items.value.filter((e) => !warningsOnly.value || e.type === 'Warning'))
-const seen = (e: KObject) => Date.parse(e.lastTimestamp ?? e.eventTime ?? e.metadata.creationTimestamp ?? '') || 0
+/** Newer components count repeats in a series and leave `lastTimestamp` empty. */
+const seen = (e: KObject) => Date.parse(e.lastTimestamp ?? e.series?.lastObservedTime ?? e.eventTime ?? e.metadata.creationTimestamp ?? '') || 0
 
 const columns: Column<KObject>[] = [
   { key: 'time', label: 'Last seen', value: seen },
@@ -43,7 +44,7 @@ const columns: Column<KObject>[] = [
       <template #toolbar>
         <label class="flex items-center gap-1.5 text-fg-muted"><input v-model="warningsOnly" type="checkbox" class="accent-[var(--accent)]" /> Warnings only</label>
       </template>
-      <template #cell-time="{ value }"><span class="tabular-nums" :title="dateTime(value as number)">{{ age(value as number) }} ago</span></template>
+      <template #cell-time="{ value }"><span class="tabular-nums" :title="dateTime(value as number)">{{ value ? `${age(value as number)} ago` : '—' }}</span></template>
       <template #cell-type="{ value }"><span :class="value === 'Warning' ? 'text-warn' : 'text-fg-muted'">{{ value }}</span></template>
       <template #cell-object="{ value }"><span class="text-fg-muted">{{ value ?? '—' }}</span></template>
       <template #cell-message="{ value }"><span class="block max-w-[640px] truncate" :title="value as string">{{ value }}</span></template>
