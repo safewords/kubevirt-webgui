@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { copy, diskBus, diskType, interfaceBinding, networkLabel, nextName, validCpu, validName, validSize, validWhole, volumeInfo } from './spec'
+import { copy, diskBus, diskType, interfaceBinding, joinedName, networkLabel, nextName, validCpu, validName, validSize, validWhole, volumeInfo } from './spec'
 
 describe('volumeInfo', () => {
   it.each([
@@ -82,4 +82,12 @@ it('takes a whole number within its bounds', () => {
   expect([validWhole(0, 0), validWhole(8, 1, 8)]).toEqual([null, null])
   for (const bad of ['', 1.5, 0, 9] as const) expect(validWhole(bad, 1, 8)).toBe('Use a whole number, from 1 to 8')
   expect(validWhole(-1, 0)).toBe('Use a whole number, 0 or more')
+})
+
+it('joins names without losing what makes them different', () => {
+  expect(joinedName('web-1', 'clone')).toBe('web-1-clone')
+  expect(joinedName('Shop.web', 'disk0')).toBe('shop-web-disk0')
+  const long = joinedName(`${'a'.repeat(56)}-bcdef`, 'clone')
+  expect(long).toBe(`${'a'.repeat(56)}-clone`)
+  expect(joinedName('b'.repeat(80), '202612301200')).toHaveLength(63)
 })

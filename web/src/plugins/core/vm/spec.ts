@@ -8,7 +8,7 @@
  */
 import type { KObject } from '@/api/types'
 import { k8s } from '@/api/k8s'
-import { quantity } from '@/util/format'
+import { quantity, toDnsLabel } from '@/util/format'
 
 export const VM_API = 'kubevirt.io/v1'
 
@@ -95,6 +95,11 @@ export function networkLabel(network: any): string {
   return Object.keys(network).find((k) => k !== 'name') ?? 'unknown'
 }
 
+/** `prefix-suffix` as a valid name, the prefix cut short when it has to be. */
+export function joinedName(prefix: string, suffix: string): string {
+  return `${toDnsLabel(prefix).slice(0, Math.max(0, 62 - suffix.length)).replace(/-+$/, '')}-${suffix}`
+}
+
 /** The next free name like `disk1`, `disk2`, … among `taken`. */
 export function nextName(prefix: string, taken: string[]): string {
   for (let i = 0; ; i++) {
@@ -122,6 +127,12 @@ export function validCpu(value: string): string | null {
 export function validWhole(value: number | '', min: number, max = Infinity): string | null {
   if (Number.isInteger(value) && Number(value) >= min && Number(value) <= max) return null
   return `Use a whole number, ${max === Infinity ? `${min} or more` : `from ${min} to ${max}`}`
+}
+
+/** Which other device has a place in the boot order. KubeVirt refuses a second one. */
+export function bootPlaceTaken(spec: any, order: number, except?: string): string | null {
+  const other = [...disksOf(spec).filter((d) => d.name !== except), ...interfacesOf(spec)].find((d) => d.bootOrder === order)
+  return other ? `${other.name} has that place already` : null
 }
 
 const DNS_LABEL = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/

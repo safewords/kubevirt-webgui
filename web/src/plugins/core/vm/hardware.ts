@@ -16,7 +16,7 @@ import { bytes, quantity } from '@/util/format'
 import { liveInstance } from '@/util/kubevirt'
 import FormDialog from './FormDialog.vue'
 import NetworkDialog from './NetworkDialog.vue'
-import { copy, diskBus, diskType, disksOf, interfaceBinding, interfacesOf, networkLabel, networksOf, validSize, validWhole, volumeInfo, volumesOf } from './spec'
+import { bootPlaceTaken, copy, diskBus, diskType, disksOf, interfaceBinding, interfacesOf, networkLabel, networksOf, validSize, validWhole, volumeInfo, volumesOf } from './spec'
 import { updateTemplate, updateVm } from './update'
 
 export type RowKind =
@@ -358,11 +358,6 @@ export async function editDisk(ctx: ObjectContext, name: string) {
   let disk = find()
   if (!disk) return
   const type = diskType(disk)
-  const takenBy = (order: number) => {
-    const spec = ctx.object?.spec?.template?.spec
-    const other = [...disksOf(spec).filter((d) => d.name !== name), ...interfacesOf(spec)].find((d) => d.bootOrder === order)
-    return other ? `${other.name} has that place already` : null
-  }
   const result = await openDialog(FormDialog, {
     title: `Edit ${type === 'cdrom' ? 'CD/DVD Drive' : 'Hard Disk'} ${name}`,
     icon: type === 'cdrom' ? faCompactDisc : faHardDrive,
@@ -387,7 +382,7 @@ export async function editDisk(ctx: ObjectContext, name: string) {
         options: withCurrent((type === 'cdrom' ? ['sata', 'scsi'] : ['virtio', 'sata', 'scsi', 'usb']).map((b) => ({ value: b, label: b })), diskBus(disk)),
         hint: 'virtio is fastest; Windows needs the virtio drivers for it.',
       },
-      { key: 'bootOrder', label: 'Boot order', type: 'number', min: 1, placeholder: 'not bootable', hint: 'Lower boots first. Leave empty to exclude.', validate: (v: number | '') => (v === '' ? null : (validWhole(v, 1) ?? takenBy(v))) },
+      { key: 'bootOrder', label: 'Boot order', type: 'number', min: 1, placeholder: 'not bootable', hint: 'Lower boots first. Leave empty to exclude.', validate: (v: number | '') => (v === '' ? null : (validWhole(v, 1) ?? bootPlaceTaken(ctx.object?.spec?.template?.spec, v, name))) },
       {
         key: 'cache',
         label: 'Cache',
