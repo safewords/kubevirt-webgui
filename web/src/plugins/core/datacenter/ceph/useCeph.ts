@@ -263,8 +263,8 @@ export function shareInPlace(missing: number, all: number): string {
   return `${(Math.floor(Math.max(0, 1 - missing / all) * 1000 + 1e-9) / 10).toFixed(1)}%`
 }
 
-/** How full, 0 to 1; `null` when the size is not known. */
-export const fillOf = (used: number | null | undefined, total: number | null | undefined) => (total ? (used ?? 0) / total : null)
+/** How full, 0 to 1; `null` when its use or its size is not known. */
+export const fillOf = (used: number | null | undefined, total: number | null | undefined) => (total && used != null ? used / total : null)
 
 /** A fill as text. One gibibyte in a pebibyte is not 0.0%. */
 export const fillText = (fill: number | null) => (fill === null ? '—' : fill > 0 && fill < 0.0005 ? 'under 0.1%' : `${(fill * 100).toFixed(1)}%`)

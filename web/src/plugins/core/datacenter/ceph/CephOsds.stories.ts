@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { onBeforeUnmount } from 'vue'
-import { ceph, cephOsds, cephStatus, degradedOsds, degradedStatus, osd, PiB, promOsd } from '@/test/fixtures/ceph'
+import { ceph, cephOsds, cephStatus, degradedOsds, degradedStatus, osd, PiB, promOsd, unreachable } from '@/test/fixtures/ceph'
 import { closeDialog, press, says } from '@/test/fixtures/datacenter'
 import { condition, merge, usualObjects } from '@/test/fixtures/objects'
 import { calls, fail } from '@/test/gateway'
@@ -146,9 +146,23 @@ export const LookingOnly: Story = {
   },
 }
 export const NoOsds: Story = {
-  parameters: { app: { gateway: ceph({ status: () => cephStatus({ osds: undefined, flags: undefined }), osds: () => ({ available: true, manage: true }) }) } },
+  parameters: { app: { gateway: ceph({ status: () => cephStatus({ osds: undefined, flags: undefined }), osds: () => ({ available: true, manage: true, osds: [] }) }) } },
   async play({ canvas }) {
     await expect(await canvas.findByText('Ceph reports no OSDs.')).toBeVisible()
+  },
+}
+/** Nothing answers: that is not the same as no OSDs. */
+export const NothingAnswers: Story = {
+  parameters: { app: { gateway: { 'ceph.status': () => unreachable, 'ceph.osds': () => ({ available: false, reason: 'could not connect' }) } } },
+  async play({ canvas }) {
+    await expect(await canvas.findByText('The OSDs are not known: Ceph gave no answer.')).toBeVisible()
+  },
+}
+/** The dashboard answers, and the manager with the figures does not. */
+export const WithoutFigures: Story = {
+  parameters: { app: { gateway: ceph({ status: () => unreachable }) } },
+  async play({ canvas }) {
+    await expect(await canvas.findByRole('button', { name: 'osd.0' })).toBeVisible()
   },
 }
 export const Phone: Story = { globals: { viewport: { value: 'phone320' } } }

@@ -109,7 +109,7 @@ function open(x: CephOsd) {
       <span class="mono break-words">{{ o?.reason }}</span>. Health and latency still show from the prometheus figures.
     </Notice>
     <Notice v-else-if="!manage" kind="info">You can see the OSDs but not change them: managing Ceph needs permission to update nodes in Kubernetes.</Notice>
-    <Notice v-if="!hosts.length" kind="empty">Ceph reports no OSDs.</Notice>
+    <Notice v-if="!hosts.length" kind="empty">{{ o?.osds || ceph.status?.osds ? 'Ceph reports no OSDs.' : 'The OSDs are not known: Ceph gave no answer.' }}</Notice>
 
     <!-- Machines -->
     <section class="grid gap-3 2xl:grid-cols-2">

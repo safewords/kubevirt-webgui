@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { gateway } from '@/api/gateway'
 import { cephHistory, cephOsds, cephStatus, degradedStatus, promOsd, unreachable } from '@/test/fixtures/ceph'
-import { ceph, checkHelp, count, headline, historyWindowMs, latencyPoints, ms, ops, points, rate, refreshCeph, refreshSoon, shareInPlace, useCephPolling } from './useCeph'
+import { ceph, checkHelp, count, fillOf, headline, historyWindowMs, latencyPoints, ms, ops, points, rate, refreshCeph, refreshSoon, shareInPlace, useCephPolling } from './useCeph'
 
 /** The server, answering `ceph.status` one request at a time, when told to. */
 const waiting: Array<{ resolve: (value: unknown) => void; reject: (error: unknown) => void }> = []
@@ -217,4 +217,8 @@ describe('figures', () => {
     expect(historyWindowMs(cephHistory({}, 121))).toBeCloseTo(66 * MIN, -3)
     expect(historyWindowMs(cephHistory({}, 2000))).toBe(360 * MIN)
   })
+})
+
+it('knows a fill only when both its use and its size are known', () => {
+  expect([fillOf(1, 4), fillOf(0, 4), fillOf(null, 4), fillOf(1, 0), fillOf(1, undefined)]).toEqual([0.25, 0, null, null, null])
 })

@@ -38,13 +38,13 @@ const io = computed(() => {
 // Checks, grouped by how much they matter.
 const grouped = computed(() => {
   const groups: Record<Urgency, Array<{ name: string; severity: string }>> = { now: [], soon: [], housekeeping: [] }
-  for (const c of s.value?.health?.checks ?? []) groups[checkHelp(c.name).urgency].push(c)
+  for (const c of s.value!.health!.checks) groups[checkHelp(c.name).urgency].push(c)
   return (Object.keys(groups) as Urgency[]).filter((u) => groups[u].length).map((u) => ({ urgency: u, checks: groups[u] }))
 })
 
 /** An error raised only by checks that do not touch data. */
 const onlyHousekeeping = computed(() => {
-  const errors = (s.value?.health?.checks ?? []).filter((c) => c.severity === 'HEALTH_ERR')
+  const errors = s.value!.health!.checks.filter((c) => c.severity === 'HEALTH_ERR')
   return errors.length > 0 && errors.every((c) => checkHelp(c.name).urgency === 'housekeeping')
 })
 

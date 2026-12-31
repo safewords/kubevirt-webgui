@@ -2,15 +2,13 @@
 /** Where the space goes: capacity by disk type, and each pool's data against what it can still take. */
 import { computed } from 'vue'
 import { plural, useClusterWatch } from '../helpers'
-import { useCluster } from '@/stores/cluster'
 import { isCephProvisioner } from '@/plugins/core/vm/placement'
 import Notice from '@/components/ui/Notice.vue'
 import { bytes } from '@/util/format'
 import StackedBar, { type Part } from './StackedBar.vue'
 import { barWidth, ceph, fillOf, fillText, type CephStatus } from './useCeph'
 
-const cluster = useCluster()
-const classes = useClusterWatch(() => (cluster.has('storage.k8s.io/v1/storageclasses') ? 'storage.k8s.io/v1' : null), 'storage.k8s.io', 'storageclasses')
+const classes = useClusterWatch(() => 'storage.k8s.io/v1', 'storage.k8s.io', 'storageclasses')
 const classesByPool = computed(() => {
   const map = new Map<string, string[]>()
   for (const c of classes.items.value.filter((c) => isCephProvisioner(c.provisioner))) {
@@ -60,7 +58,7 @@ const poolParts = (p: NonNullable<CephStatus['pools']>[number]): Part[] => [
 
     <section class="card">
       <h2 class="card-header">Pools</h2>
-      <Notice v-if="!pools.length" kind="empty">Ceph reports no pools.</Notice>
+      <Notice v-if="!pools.length" kind="empty">{{ ceph.status?.pools ? 'Ceph reports no pools.' : 'The pools are not known: no manager answered with figures.' }}</Notice>
       <template v-else>
         <div class="divide-y divide-line">
           <div v-for="p in pools" :key="p.id" class="p-3">
