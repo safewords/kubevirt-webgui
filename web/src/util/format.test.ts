@@ -93,6 +93,18 @@ describe('duration and age', () => {
   it.each([null, undefined, '', 0, 'yesterday', NaN])('%s has no age', (value) => expect(age(value)).toBe('—'))
 })
 
+it('an age on screen grows by itself', async () => {
+  vi.useFakeTimers()
+  vi.resetModules()
+  const fresh = await import('./format')
+  const { computed } = await import('vue')
+  const created = Date.now()
+  const shown = computed(() => fresh.age(created))
+  expect(shown.value).toBe('0s')
+  vi.advanceTimersByTime(60_000)
+  expect(shown.value).toBe('1m')
+})
+
 describe('dates, in the time zone of the browser', () => {
   const zone = process.env.TZ
   afterEach(() => {

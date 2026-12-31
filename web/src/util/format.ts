@@ -1,4 +1,14 @@
 /** Formatting helpers shared by every screen. */
+import { ref } from 'vue'
+
+const tick = ref(0)
+setInterval(() => tick.value++, 15_000)
+
+/** The time. What shows it is drawn again every 15 seconds, so that "5s ago" does not stay on a screen left open. */
+export function now(): number {
+  void tick.value
+  return Date.now()
+}
 
 const BINARY = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB', 'EiB']
 
@@ -41,11 +51,11 @@ export function percent(value: number | null | undefined, digits = 1): string {
   return `${(value * 100).toFixed(digits)}%`
 }
 
-export function age(timestamp: string | number | null | undefined, now = Date.now()): string {
+export function age(timestamp: string | number | null | undefined, from = now()): string {
   if (!timestamp) return '—'
   const t = typeof timestamp === 'number' ? timestamp : Date.parse(timestamp)
   if (!Number.isFinite(t)) return '—'
-  return duration(now - t)
+  return duration(from - t)
 }
 
 export function duration(ms: number): string {
