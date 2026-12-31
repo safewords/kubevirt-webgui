@@ -6,6 +6,7 @@ import { Gateway } from './lib/gateway.mjs'
 import { openGui } from './lib/browser.mjs'
 import { testNamespace, get, waitFor, PVC, DV, VM, VMI } from './lib/k8s.mjs'
 import { createVm } from './lib/fixtures.mjs'
+import { storageClass } from './lib/cluster.mjs'
 import { chooseNamespace, closeDialogs, createMenu, field, headerAction, headerMenu } from './lib/forms.mjs'
 import { quantityBytes } from './lib/quantity.mjs'
 
@@ -30,7 +31,7 @@ after(async () => {
 
 const dvPhase = async (name) => (await get(gw, { ...DV, namespace: ns.name, name }))?.status?.phase
 
-test('Create Disk makes an empty 1 GiB DataVolume on ceph-rbd', { timeout: 5 * 60_000 }, async () => {
+test('Create Disk makes an empty 1 GiB DataVolume on the default storage class', { timeout: 5 * 60_000 }, async () => {
   const { page } = gui
   await gui.goto('/dc/summary')
   await createMenu(page, 'Create Disk')
@@ -43,7 +44,7 @@ test('Create Disk makes an empty 1 GiB DataVolume on ceph-rbd', { timeout: 5 * 6
   await waitFor('the disk to be ready', async () => (await dvPhase(DISK)) === 'Succeeded', { timeoutMs: 3 * 60_000 })
   const pvc = await get(gw, { ...PVC, namespace: ns.name, name: DISK })
   assert.equal(pvc.status.phase, 'Bound')
-  assert.equal(pvc.spec.storageClassName, 'ceph-rbd')
+  assert.equal(pvc.spec.storageClassName, storageClass)
   assert.equal(quantityBytes(pvc.status.capacity.storage), 1024 ** 3)
   await page.waitForURL(new RegExp(`/n/disk/${ns.name}/${DISK}`), { timeout: 20_000 })
   await closeDialogs(page)

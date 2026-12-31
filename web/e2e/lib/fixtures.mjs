@@ -1,9 +1,11 @@
 /**
- * Test VMs. A CPU model every node supports (Westmere) keeps them
- * live-migratable on a cluster with mixed host CPUs.
+ * Test VMs. A CPU model every node supports keeps them live-migratable on a
+ * cluster with mixed host CPUs.
  */
+import { cpuModel as anyNode } from './cluster.mjs'
 
-export const CIRROS = 'quay.io/kubevirt/cirros-container-disk-demo'
+// The untagged image is for amd64 only; one tagged with a KubeVirt version is for every architecture.
+export const CIRROS = 'quay.io/kubevirt/cirros-container-disk-demo:v1.10.0'
 export const FEDORA = 'quay.io/containerdisks/fedora:latest'
 
 export function vmManifest(namespace, name, options = {}) {
@@ -16,7 +18,7 @@ export function vmManifest(namespace, name, options = {}) {
     extraDisks = [],
     extraVolumes = [],
     dataVolumeTemplates = [],
-    cpuModel = 'Westmere',
+    cpuModel = anyNode,
     labels = {},
   } = options
   const disks = [{ name: 'root', disk: { bus: 'virtio' } }]

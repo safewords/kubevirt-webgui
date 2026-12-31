@@ -1,6 +1,6 @@
 // atomic-usb from the GUI: enable USB redirection on a VM, attach a real USB
-// device plugged into a node, and detach it. Uses E2E_USB_DEVICE (default the
-// Intel Bluetooth adapter on pve-thin-5) and refuses a device already claimed.
+// device plugged into a node, and detach it. E2E_USB_DEVICE names the USBDevice
+// to use; one that is already claimed is refused.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Gateway } from './lib/gateway.mjs'
@@ -9,15 +9,20 @@ import { createVm } from './lib/fixtures.mjs'
 import { VM, get, list, testNamespace, waitFor } from './lib/k8s.mjs'
 
 const API = 'atomicusb.safewords.io/v1alpha1'
-const DEVICE = process.env.E2E_USB_DEVICE ?? 'usb-8087-0029-23f66d18'
+const DEVICE = process.env.E2E_USB_DEVICE
 const DEVICES = { apiVersion: API, resource: 'usbdevices' }
 const CLAIMS = { apiVersion: API, resource: 'usbdeviceclaims' }
 
-test(`attach and detach USB device ${DEVICE} from the GUI`, { timeout: 25 * 60_000 }, async (t) => {
+test(`attach and detach USB device ${DEVICE ?? ''} from the GUI`, { timeout: 25 * 60_000 }, async (t) => {
   const gw = await Gateway.connect()
   const discovery = await gw.call('cluster.discovery')
   if (!discovery.resources[API]) {
     t.skip('atomic-usb is not installed')
+    gw.close()
+    return
+  }
+  if (!DEVICE) {
+    t.skip('set E2E_USB_DEVICE to a USBDevice nobody uses')
     gw.close()
     return
   }

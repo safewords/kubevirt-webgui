@@ -6,6 +6,7 @@ import { Gateway } from './lib/gateway.mjs'
 import { openGui } from './lib/browser.mjs'
 import { VM, VMI, get, testNamespace, waitFor } from './lib/k8s.mjs'
 import { createVm } from './lib/fixtures.mjs'
+import { vmNodes } from './lib/cluster.mjs'
 import { capture, closeDialogs, dialogClosed, field, row, submitDialog, vmSpec, waitRunning } from './lib/vm.mjs'
 
 let gw, ns, gui
@@ -113,13 +114,14 @@ test('shutdown timeout', { timeout: 120_000 }, () => capture(gui, 'options-grace
 
 test('node placement: pin, then any node', { timeout: 120_000 }, () => capture(gui, 'options-placement', async () => {
   const { page } = gui
+  const [node] = vmNodes
   let dialog = await openOption('Node placement')
   await dialog.getByText('Pin to one node').click()
-  await dialog.locator('select').selectOption('pve-thin-2')
+  await dialog.locator('select').selectOption(node)
   await submitDialog(dialog)
   await dialogClosed(page)
-  await waitFor('pinned', async () => (await vmSpec(gw, ns.name, NAME))?.nodeSelector?.['kubernetes.io/hostname'] === 'pve-thin-2')
-  await row(page, 'Node placement').getByText('pinned to pve-thin-2').waitFor({ timeout: 15_000 })
+  await waitFor('pinned', async () => (await vmSpec(gw, ns.name, NAME))?.nodeSelector?.['kubernetes.io/hostname'] === node)
+  await row(page, 'Node placement').getByText(`pinned to ${node}`).waitFor({ timeout: 15_000 })
 
   dialog = await openOption('Node placement')
   await dialog.getByText('Any node the scheduler picks').click()

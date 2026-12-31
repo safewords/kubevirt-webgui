@@ -1,12 +1,11 @@
 /**
  * Keeping test workloads off nodes that cannot run them.
  *
- * On safewords, node `devbox` cannot open block-mode volumes (containerd
- * there lacks `device_ownership_from_security_context`), so a VM or CDI pod
- * using a ceph-rbd Block volume fails when scheduled onto it. Tests steer
- * clear with `E2E_AVOID_NODES` (default: devbox).
+ * A node whose containerd lacks `device_ownership_from_security_context`
+ * cannot open block-mode volumes, so a VM or CDI pod using one fails when it is
+ * scheduled there. Name such nodes in `E2E_AVOID_NODES`.
  */
-export const avoidNodes = (process.env.E2E_AVOID_NODES ?? 'devbox').split(',').map((n) => n.trim()).filter(Boolean)
+import { avoidNodes } from './env.mjs'
 
 /** Add a required node affinity that keeps a VM off the avoided nodes. */
 export function avoidBadNodes(vm) {

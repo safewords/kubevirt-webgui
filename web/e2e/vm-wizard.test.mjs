@@ -8,9 +8,7 @@ import { openGui } from './lib/browser.mjs'
 import { DV, VM, get, list, testNamespace, waitFor } from './lib/k8s.mjs'
 import { capture, closeDialogs, field, serialConsole, waitDataVolume, waitRunning } from './lib/vm.mjs'
 import { chooseNamespace, createMenu } from './lib/forms.mjs'
-
-const CIRROS_QCOW2 = 'https://download.cirros-cloud.net/0.6.2/cirros-0.6.2-x86_64-disk.img'
-const ALPINE_ISO = 'https://dl-cdn.alpinelinux.org/alpine/v3.20/releases/x86_64/alpine-virt-3.20.3-x86_64.iso'
+import { ALPINE_ISO, CIRROS_IMAGE, cpuModel } from './lib/cluster.mjs'
 
 let gw, ns, gui
 
@@ -50,7 +48,7 @@ async function common(dialog, name, { memoryMib = 256 } = {}) {
   await field(dialog, 'Name').fill(name)
   await step(dialog, 'CPU')
   await field(dialog, 'Cores').fill('1')
-  await field(dialog, 'Type').fill('Westmere')
+  await field(dialog, 'Type').fill(cpuModel)
   await step(dialog, 'Memory')
   await field(dialog, 'Memory (MiB)').fill(String(memoryMib))
 }
@@ -78,7 +76,7 @@ test('container disk: created, started and running', { timeout: 10 * 60_000 }, (
   await gui.page.waitForURL((u) => u.pathname.includes(`/n/vm/${ns.name}/${name}`), { timeout: 30_000 })
   const vm = await waitFor('the VM', () => get(gw, { ...VM, namespace: ns.name, name }))
   assert.equal(vm.spec.runStrategy, 'Always')
-  assert.equal(vm.spec.template.spec.domain.cpu.model, 'Westmere')
+  assert.equal(vm.spec.template.spec.domain.cpu.model, cpuModel)
   assert.ok(vm.spec.template.spec.volumes.some((v) => v.containerDisk?.image.includes('cirros')))
   assert.ok(!vm.spec.dataVolumeTemplates?.length, 'no disks were created for a container-disk VM')
   await waitRunning(gw, ns.name, name)
@@ -91,7 +89,7 @@ test('disk image imported from a URL: imported and running', { timeout: 15 * 60_
   await common(dialog, name)
   await step(dialog, 'OS')
   await dialog.getByText('Import a disk image from a URL').click()
-  await field(dialog, 'Image URL').fill(CIRROS_QCOW2)
+  await field(dialog, 'Image URL').fill(CIRROS_IMAGE)
   await step(dialog, 'Disks')
   await field(dialog, 'Size (GiB)').fill('1')
   await step(dialog, 'Cloud-Init')
@@ -99,7 +97,7 @@ test('disk image imported from a URL: imported and running', { timeout: 15 * 60_
   await finish(dialog)
 
   const dv = await waitDataVolume(gw, ns.name, `${name}-rootdisk`)
-  assert.equal(dv.spec.source.http.url, CIRROS_QCOW2)
+  assert.equal(dv.spec.source.http.url, CIRROS_IMAGE)
   await waitRunning(gw, ns.name, name)
   // CirrOS from the imported disk really boots.
   const out = await serialConsole(gw, ns.name, name, { send: ['\n'], ms: 8000 })

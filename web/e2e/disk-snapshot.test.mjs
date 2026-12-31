@@ -5,7 +5,7 @@ import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { Gateway } from './lib/gateway.mjs'
 import { openGui } from './lib/browser.mjs'
-import { get, testNamespace, waitFor } from './lib/k8s.mjs'
+import { get, list, testNamespace, waitFor } from './lib/k8s.mjs'
 import { blockClaim, readMarker, writeMarker } from './lib/blockpod.mjs'
 import { capture, closeDialogs } from './lib/vm.mjs'
 
@@ -50,7 +50,9 @@ test('snapshot a disk, change it, restore the snapshot to a new disk', { timeout
       if (s?.status?.error) throw new Error(s.status.error.message)
       return s?.status?.readyToUse ? s : null
     }, { timeoutMs: 5 * 60_000, intervalMs: 3000 })
-    assert.equal(snapshot.spec.volumeSnapshotClassName, 'ceph-rbd', 'the default class was used')
+    const classes = await list(gw, { apiVersion: SNAPSHOTS.apiVersion, resource: 'volumesnapshotclasses' })
+    const byDefault = classes.filter((c) => c.metadata.annotations?.['snapshot.storage.kubernetes.io/is-default-class'] === 'true').map((c) => c.metadata.name)
+    assert.ok(byDefault.includes(snapshot.spec.volumeSnapshotClassName), 'the default class was used')
     await page.locator('tr', { hasText: 'before-change' }).getByText('yes', { exact: true }).waitFor({ timeout: 60_000 })
 
     assert.match(await writeMarker(gw, ns.name, 'write-after', claim, 'DISK-AFTER!'), /written/)

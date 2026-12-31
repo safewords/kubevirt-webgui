@@ -1,5 +1,4 @@
 /** Reading a VM's serial console over the console proxy. */
-import { wsBase } from './env.mjs'
 
 /**
  * Open the serial console and collect its output. `until(text)` decides when
@@ -8,7 +7,7 @@ import { wsBase } from './env.mjs'
 export async function serialUntil(gw, namespace, name, until, { timeoutMs = 5 * 60_000, send } = {}) {
   const { path } = await gw.call('console.ticket', { namespace, name, kind: 'serial' })
   return new Promise((resolve, reject) => {
-    const socket = new WebSocket(`${wsBase}${path}`)
+    const socket = gw.socket(path)
     socket.binaryType = 'arraybuffer'
     const decoder = new TextDecoder()
     let text = ''

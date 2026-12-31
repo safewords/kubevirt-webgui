@@ -1,12 +1,13 @@
 // Clone and snapshots, through the browser: a clone that starts, a snapshot
 // that rolls a change back, and a clear explanation when a VM's disks cannot be
-// snapshotted (this cluster serves no snapshot.storage.k8s.io).
+// snapshotted (on a cluster that serves no snapshot.storage.k8s.io).
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { Gateway } from './lib/gateway.mjs'
 import { openGui } from './lib/browser.mjs'
 import { VM, get, list, testNamespace, waitFor } from './lib/k8s.mjs'
 import { createVm } from './lib/fixtures.mjs'
+import { storageClass } from './lib/cluster.mjs'
 import { capture, closeDialogs, field, vmSpec, waitRunning } from './lib/vm.mjs'
 import { ensureFeatureGates } from './lib/gates.mjs'
 import { blockPod as blockPodIn } from './lib/blockpod.mjs'
@@ -122,7 +123,7 @@ test('a VM with a PVC disk: a snapshot captures it and rollback restores its dat
       apiVersion: 'v1',
       resource: 'persistentvolumeclaims',
       namespace: ns.name,
-      body: { apiVersion: 'v1', kind: 'PersistentVolumeClaim', metadata: { name: claim }, spec: { storageClassName: 'ceph-rbd', volumeMode: 'Block', accessModes: ['ReadWriteOnce'], resources: { requests: { storage: '1Gi' } } } },
+      body: { apiVersion: 'v1', kind: 'PersistentVolumeClaim', metadata: { name: claim }, spec: { storageClassName: storageClass, volumeMode: 'Block', accessModes: ['ReadWriteOnce'], resources: { requests: { storage: '1Gi' } } } },
     })
     assert.match(await blockPod('write-before', claim, 'echo DATA-BEFORE-SNAPSHOT | dd of=/dev/blk bs=64 count=1 conv=notrunc 2>/dev/null && echo written'), /written/)
 
@@ -187,7 +188,7 @@ test('without CSI snapshots: the GUI explains why a PVC disk cannot be snapshott
     apiVersion: 'v1',
     resource: 'persistentvolumeclaims',
     namespace: ns.name,
-    body: { apiVersion: 'v1', kind: 'PersistentVolumeClaim', metadata: { name: `${name}-data` }, spec: { storageClassName: 'ceph-rbd', accessModes: ['ReadWriteOnce'], resources: { requests: { storage: '1Gi' } } } },
+    body: { apiVersion: 'v1', kind: 'PersistentVolumeClaim', metadata: { name: `${name}-data` }, spec: { storageClassName: storageClass, accessModes: ['ReadWriteOnce'], resources: { requests: { storage: '1Gi' } } } },
   })
   await createVm(gw, ns.name, name, {
     extraDisks: [{ name: 'data', disk: { bus: 'virtio' } }],

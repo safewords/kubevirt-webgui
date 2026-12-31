@@ -98,7 +98,7 @@ test('With view only, the token sees the VM but cannot start it', { timeout: 5 *
   const start = headerAction(page, 'Start')
   await waitFor('Start to be disabled for lack of permission', async () => (await start.isDisabled()) && (await start.getAttribute('title')) === 'You do not have permission for this', { timeoutMs: 30_000, intervalMs: 500 })
   await page.locator('button[data-split-toggle]').first().click()
-  assert.ok(await page.getByRole('button', { name: 'Stop', exact: true }).last().isDisabled(), 'Stop is disabled')
+  assert.ok(await page.getByRole('button', { name: 'Stop No permission', exact: true }).isDisabled(), 'Stop is disabled, and says why')
   await closeDialogs(page)
 
   // The server refuses too — the GUI only reflects what RBAC decides.

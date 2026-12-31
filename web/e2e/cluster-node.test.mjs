@@ -1,17 +1,27 @@
 // Node maintenance from the GUI: cordon, uncordon, and drain by live-migrating
-// guests away. Uses E2E_NODE (default pve-thin-3), refuses a node that already
-// runs other VMs, never evicts pods, and always leaves the node schedulable.
+// guests away. Uses E2E_NODE (default the last node that runs no VM), refuses a
+// node that already runs other VMs, never evicts pods, and always leaves the node schedulable.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Gateway } from './lib/gateway.mjs'
 import { openGui } from './lib/browser.mjs'
 import { createVm } from './lib/fixtures.mjs'
+import { vmNodes } from './lib/cluster.mjs'
 import { VMI, get, list, testNamespace, waitFor } from './lib/k8s.mjs'
 
-const NODE = process.env.E2E_NODE ?? 'pve-thin-3'
 const NODES = { apiVersion: 'v1', resource: 'nodes' }
 
+/** The node to take out of service: the last one that has no guest, or the last. */
+async function pickNode() {
+  const gw = await Gateway.connect()
+  const busy = new Set((await list(gw, VMI)).map((v) => v.status?.nodeName))
+  gw.close()
+  return vmNodes.findLast((n) => !busy.has(n)) ?? vmNodes.at(-1)
+}
+const NODE = process.env.E2E_NODE ?? (await pickNode())
+
 test(`cordon, uncordon and drain ${NODE} from the GUI`, { timeout: 30 * 60_000 }, async (t) => {
+  if (vmNodes.length < 2) return t.skip('draining needs a second node that can run VMs')
   const gw = await Gateway.connect()
   const node = await get(gw, { ...NODES, name: NODE })
   assert.ok(node, `node ${NODE} exists`)

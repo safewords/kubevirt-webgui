@@ -1,5 +1,5 @@
 // Migrate dialog with a chosen target node, through the browser: the VM moves
-// between two nodes with the same host CPU, and lands on the one picked. And a
+// between two nodes (E2E_NODES), and lands on the one picked. And a
 // migration of a VM with gigabytes in use reports its transfer live — in the
 // task and on the VM's Migrations tab.
 import { test, before, after } from 'node:test'
@@ -8,16 +8,17 @@ import { Gateway } from './lib/gateway.mjs'
 import { openGui } from './lib/browser.mjs'
 import { get, list, testNamespace, waitFor } from './lib/k8s.mjs'
 import { createVm } from './lib/fixtures.mjs'
+import { cpuModel, vmNodes } from './lib/cluster.mjs'
 import { capture, cirrosRun, closeDialogs, waitRunning, waitVmi } from './lib/vm.mjs'
 
-// Opteron_G5 hosts. pve-thin-3 is left alone: the node tests cordon and drain it.
-const OPTERON = ['pve-thin-2', 'pve-thin-4']
+const skip = vmNodes.length < 2 && 'a migration needs two nodes that can run VMs'
 const NAME = 'mig'
 const SLOW = 'busy-mig'
 
 let gw, ns, gui
 
 before(async () => {
+  if (skip) return
   gw = await Gateway.connect()
   ns = await testNamespace(gw, 'vm')
   await createVm(gw, ns.name, NAME, { start: true })
@@ -34,21 +35,21 @@ after(async () => {
   gw?.close()
 })
 
-test('migrate to a chosen node', { timeout: 15 * 60_000 }, () => capture(gui, 'migrate-target', async () => {
+test('migrate to a chosen node', { skip, timeout: 15 * 60_000 }, () => capture(gui, 'migrate-target', async () => {
   let vmi = await waitRunning(gw, ns.name, NAME)
-  // Start from one Opteron node, so the other one is a valid target.
-  if (!OPTERON.includes(vmi.status.nodeName)) {
-    await gw.runTask('vm.migrate', { namespace: ns.name, name: NAME, targetNode: OPTERON[1] }, 10 * 60_000)
-    vmi = await waitVmi(gw, ns.name, NAME, (v) => v.status?.nodeName === OPTERON[1], 'the VM on an Opteron node')
+  // Start from one of the nodes, so another one is a valid target.
+  if (!vmNodes.includes(vmi.status.nodeName)) {
+    await gw.runTask('vm.migrate', { namespace: ns.name, name: NAME, targetNode: vmNodes[1] }, 10 * 60_000)
+    vmi = await waitVmi(gw, ns.name, NAME, (v) => v.status?.nodeName === vmNodes[1], `the VM on ${vmNodes[1]}`)
   }
   const source = vmi.status.nodeName
-  const target = OPTERON.find((n) => n !== source)
+  const target = vmNodes.find((n) => n !== source)
 
   const { page } = gui
   await gui.goto(gui.vmPath(ns.name, NAME))
   await page.getByRole('button', { name: 'Migrate', exact: true }).click()
   const dialog = page.locator('[role=dialog]', { hasText: 'Target node' })
-  await dialog.getByText('Westmere').first().waitFor({ timeout: 15_000 })
+  await dialog.getByText(cpuModel).first().waitFor({ timeout: 15_000 })
   const option = dialog.locator('label', { hasText: target }).locator('input[type=radio]')
   assert.ok(await option.isEnabled(), `${target} is offered as a target`)
   await option.check()
@@ -65,18 +66,17 @@ test('migrate to a chosen node', { timeout: 15 * 60_000 }, () => capture(gui, 'm
   await closeDialogs(page)
 }))
 
-test('a migration of a VM with gigabytes of memory in use reports live progress, in the task and on the Migrations tab', { timeout: 25 * 60_000 }, () => capture(gui, 'migrate-progress', async () => {
+test('a migration of a VM with gigabytes of memory in use reports live progress, in the task and on the Migrations tab', { skip, timeout: 25 * 60_000 }, () => capture(gui, 'migrate-progress', async () => {
   // virt-handler samples a migration every five seconds, so it has to last
   // longer than that: 3 GiB of random data in guest memory is half a minute
-  // on a 1 GbE migration network. (A bandwidth policy is no help here — this
-  // cluster's migrations ignore it.)
+  // on a 1 GbE migration network.
   await createVm(gw, ns.name, SLOW, { start: true, memory: '4Gi' })
   let vmi = await waitRunning(gw, ns.name, SLOW)
-  if (!OPTERON.includes(vmi.status.nodeName)) {
-    await gw.runTask('vm.migrate', { namespace: ns.name, name: SLOW, targetNode: OPTERON[0] }, 15 * 60_000)
-    vmi = await waitVmi(gw, ns.name, SLOW, (v) => v.status?.nodeName === OPTERON[0] && v.status?.migrationState?.completed, 'the VM on an Opteron node')
+  if (!vmNodes.includes(vmi.status.nodeName)) {
+    await gw.runTask('vm.migrate', { namespace: ns.name, name: SLOW, targetNode: vmNodes[0] }, 15 * 60_000)
+    vmi = await waitVmi(gw, ns.name, SLOW, (v) => v.status?.nodeName === vmNodes[0] && v.status?.migrationState?.completed, `the VM on ${vmNodes[0]}`)
   }
-  const target = OPTERON.find((n) => n !== vmi.status.nodeName)
+  const target = vmNodes.find((n) => n !== vmi.status.nodeName)
   // Detached from the console session, which would otherwise take it down on logout.
   const started = await cirrosRun(gw, ns.name, SLOW, "sudo sh -c 'mount -t tmpfs -o size=3300m none /mnt && setsid nohup dd if=/dev/urandom of=/mnt/fill bs=1M count=3000 >/dev/null 2>&1 < /dev/null &' && echo FILLING", { timeoutMs: 6 * 60_000 })
   assert.match(started, /FILLING/, started)

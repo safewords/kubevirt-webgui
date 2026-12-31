@@ -7,6 +7,7 @@ import { Gateway } from './lib/gateway.mjs'
 import { openGui } from './lib/browser.mjs'
 import { testNamespace, waitFor } from './lib/k8s.mjs'
 import { createVm } from './lib/fixtures.mjs'
+import { cpuModel, nicModel, storageClass } from './lib/cluster.mjs'
 import { capture, closeDialogs, dialogClosed, field, row, submitDialog, vmSpec, waitDataVolume, waitRunning, waitVmi } from './lib/vm.mjs'
 
 let gw, ns, gui
@@ -56,7 +57,7 @@ test('edit processors and memory on a stopped VM', { timeout: 180_000 }, () => c
     return s?.domain?.memory?.guest === '384Mi' ? s : null
   })
   // The CPU model the VM was created with survives an unrelated edit.
-  assert.equal(spec.domain.cpu.model, 'Westmere')
+  assert.equal(spec.domain.cpu.model, cpuModel)
 }))
 
 test('add a blank disk as a DataVolume template', { timeout: 180_000 }, () => capture(gui, "add a blank disk as a DataVolume templat", async () => {
@@ -66,7 +67,7 @@ test('add a blank disk as a DataVolume template', { timeout: 180_000 }, () => ca
   await page.getByRole('button', { name: 'Hard Disk', exact: true }).click()
   const dialog = gui.dialog()
   await field(dialog, 'Size').fill('1Gi')
-  await field(dialog, 'Storage class').selectOption('ceph-rbd')
+  await field(dialog, 'Storage class').selectOption(storageClass)
   await submitDialog(dialog)
   await dialogClosed(page)
 
@@ -76,7 +77,7 @@ test('add a blank disk as a DataVolume template', { timeout: 180_000 }, () => ca
   })
   const template = vm.spec.dataVolumeTemplates.find((t) => t.metadata.name === `${NAME}-disk0`)
   assert.equal(template.spec.storage.resources.requests.storage, '1Gi')
-  assert.equal(template.spec.storage.storageClassName, 'ceph-rbd')
+  assert.equal(template.spec.storage.storageClassName, storageClass)
   assert.ok(vm.spec.template.spec.domain.devices.disks.some((d) => d.name === 'disk0'))
   assert.ok(vm.spec.template.spec.volumes.some((v) => v.name === 'disk0' && v.dataVolume?.name === `${NAME}-disk0`))
   await row(page, 'Hard Disk (virtio: disk0)').waitFor({ timeout: 15_000 })
@@ -94,7 +95,7 @@ test('remove and add network devices', { timeout: 180_000 }, () => capture(gui, 
   await page.getByRole('button', { name: 'Add' }).first().click()
   await page.getByRole('button', { name: 'Network Device', exact: true }).click()
   const dialog = gui.dialog()
-  await field(dialog, 'Model').selectOption('e1000e')
+  await field(dialog, 'Model').selectOption(nicModel)
   await submitDialog(dialog)
   await dialogClosed(page)
 
@@ -103,7 +104,7 @@ test('remove and add network devices', { timeout: 180_000 }, () => capture(gui, 
     return s?.domain?.devices?.interfaces?.some((i) => i.name === 'net0') ? s : null
   })
   const iface = spec.domain.devices.interfaces.find((i) => i.name === 'net0')
-  assert.equal(iface.model, 'e1000e')
+  assert.equal(iface.model, nicModel)
   assert.ok(iface.masquerade, 'masquerade binding on the pod network')
   assert.ok(spec.networks.some((n) => n.name === 'net0' && n.pod))
 }))
@@ -121,7 +122,7 @@ test('the started instance has the edited hardware', { timeout: 12 * 60_000 }, (
   assert.equal(vmi.spec.domain.memory.guest, '384Mi')
   assert.ok(vmi.spec.volumes.some((v) => v.name === 'disk0'), 'disk0 attached')
   const iface = vmi.spec.domain.devices.interfaces.find((i) => i.name === 'net0')
-  assert.equal(iface?.model, 'e1000e')
+  assert.equal(iface?.model, nicModel)
   const dv = await gw.call('resource.get', { apiVersion: 'cdi.kubevirt.io/v1beta1', resource: 'datavolumes', namespace: ns.name, name: `${NAME}-disk0` })
   assert.equal(dv.status.phase, 'Succeeded')
 }))

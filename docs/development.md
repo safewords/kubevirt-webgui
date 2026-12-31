@@ -51,9 +51,9 @@ npm install
 npm run dev                        # http://127.0.0.1:5173, proxying to the server
 ```
 
-Vite proxies `/ws`, `/api` and friends to `KVE_BACKEND` (default
+Vite proxies `/ws`, `/auth` and friends to `KVE_BACKEND` (default
 `http://127.0.0.1:8006`), so the browser app talks to whichever server you
-point it at:
+point it at. Until you have signed in it shows that server's own sign-in page:
 
 | Variable | Default | Effect |
 |---|---|---|
@@ -113,6 +113,14 @@ node --test e2e/vm-power.test.mjs                     # one suite
 | `E2E_BROWSER` | Edge, then Chrome | a Chromium-family executable |
 | `E2E_HEADED=1` | off | watch it work |
 | `E2E_KEEP=1` | off | leave the test resources behind |
+| `E2E_NODES` | every node that runs VMs | the nodes VMs may move between, comma-separated |
+| `E2E_NODE` | the last node without a VM | the node `cluster-node` cordons and drains |
+| `E2E_AVOID_NODES` | — | nodes no test workload may run on, comma-separated |
+| `E2E_STORAGE_CLASS` | the default class | the class for test disks; it must offer Block volumes |
+| `E2E_CPU_MODEL` | `Westmere`, on arm64 `host-passthrough` | a CPU model all those nodes have |
+| `E2E_KUBE_CONTEXT` | — | the kubectl context `upload` reads the server's log with |
+| `E2E_USB_DEVICE` | — | the USBDevice `usb` attaches; without it the suite is skipped |
+| `E2E_PROXMOX_HOST`, `E2E_PROXMOX_VM_HOST`, `E2E_PROXMOX_VM_NODE` | — | see `proxmox-import`; without them the suite is skipped |
 
 What each suite covers:
 

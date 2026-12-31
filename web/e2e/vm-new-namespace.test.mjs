@@ -9,8 +9,8 @@ import { openGui } from './lib/browser.mjs'
 import { DV, VM, get, testNamespace, waitFor } from './lib/k8s.mjs'
 import { capture, closeDialogs, field, waitDataVolume, waitRunning } from './lib/vm.mjs'
 import { chooseNamespace, createMenu } from './lib/forms.mjs'
+import { ALPINE_ISO, cpuModel } from './lib/cluster.mjs'
 
-const ALPINE_ISO = 'https://dl-cdn.alpinelinux.org/alpine/v3.20/releases/x86_64/alpine-virt-3.20.3-x86_64.iso'
 const ISO = 'alpine-virt-e2e'
 const RBAC = 'rbac.authorization.k8s.io/v1'
 
@@ -78,7 +78,7 @@ test('new namespace, ISO cloned from another namespace, CPU model checked', { ti
   await field(dialog, 'Cores').fill('1')
   await field(dialog, 'Type').fill('NoSuchCpu-Model')
   await dialog.getByText('No node can run the CPU model NoSuchCpu-Model').first().waitFor({ timeout: 5000 })
-  await field(dialog, 'Type').fill('Westmere')
+  await field(dialog, 'Type').fill(cpuModel)
   await step(dialog, 'Memory')
   await field(dialog, 'Memory (MiB)').fill('512')
 

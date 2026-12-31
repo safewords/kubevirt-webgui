@@ -1,5 +1,4 @@
 /** Helpers for the VM screens: finding form fields, table rows, VM state, the serial console. */
-import { wsBase } from './env.mjs'
 import { DV, VM, VMI, get, list, waitFor } from './k8s.mjs'
 
 /**
@@ -73,7 +72,7 @@ export function waitRunning(gw, ns, name, timeoutMs = 10 * 60_000) {
  */
 export async function serialConsole(gw, ns, name, { ms = 5000, send = [], sendDelayMs = 1500 } = {}) {
   const { path } = await gw.call('console.ticket', { namespace: ns, name, kind: 'serial' })
-  const socket = new WebSocket(`${wsBase}${path}`)
+  const socket = gw.socket(path)
   socket.binaryType = 'arraybuffer'
   const chunks = []
   await new Promise((resolve, reject) => {

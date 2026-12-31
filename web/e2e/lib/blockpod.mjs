@@ -1,5 +1,6 @@
 /** Reading and writing a Block volume directly, without booting a guest. */
 import assert from 'node:assert/strict'
+import { storageClass } from './cluster.mjs'
 import { get, waitFor } from './k8s.mjs'
 
 const POD = { apiVersion: 'v1', resource: 'pods' }
@@ -46,12 +47,12 @@ export const writeMarker = (gw, namespace, name, claim, marker) =>
 export const readMarker = (gw, namespace, name, claim, length) =>
   blockPod(gw, namespace, name, claim, `dd if=/dev/blk bs=64 count=1 2>/dev/null | head -c ${length}; echo`)
 
-/** A Block claim on the default ceph-rbd class. */
+/** A Block claim on the test storage class. */
 export function blockClaim(gw, namespace, name, size = '1Gi') {
   return gw.call('resource.create', {
     apiVersion: 'v1',
     resource: 'persistentvolumeclaims',
     namespace,
-    body: { apiVersion: 'v1', kind: 'PersistentVolumeClaim', metadata: { name }, spec: { storageClassName: 'ceph-rbd', volumeMode: 'Block', accessModes: ['ReadWriteOnce'], resources: { requests: { storage: size } } } },
+    body: { apiVersion: 'v1', kind: 'PersistentVolumeClaim', metadata: { name }, spec: { storageClassName: storageClass, volumeMode: 'Block', accessModes: ['ReadWriteOnce'], resources: { requests: { storage: size } } } },
   })
 }

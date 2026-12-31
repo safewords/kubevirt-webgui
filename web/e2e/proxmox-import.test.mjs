@@ -8,12 +8,13 @@
 // 9901, on E2E_PROXMOX_VM_NODE) and destroys it afterwards. Nothing else on
 // Proxmox is touched: other VMs are only listed.
 //
-//   E2E_PROXMOX_HOST       the node the GUI signs in to (default 10.0.4.3)
+//   E2E_PROXMOX_HOST       the node the GUI signs in to; unset skips the suite
 //   E2E_PROXMOX_VM_HOST    the node that holds the test VM, reached by this
-//                          test over SSH (default 10.0.4.2 = pve-thin-2)
+//                          test over SSH
+//   E2E_PROXMOX_VM_NODE    that node's name in Proxmox
 //   E2E_PROXMOX_KEY_FILE   a private key root accepts (default ~/.ssh/id_ed25519)
 //
-// The GUI's server must allow the host: PROXMOX_ALLOWED_HOSTS=10.0.4.0/24.
+// The GUI's server must allow the host: PROXMOX_ALLOWED_HOSTS.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -27,8 +28,10 @@ import { capture, cirrosRun, waitRunning } from './lib/vm.mjs'
 import { chooseNamespace, createMenu, field } from './lib/forms.mjs'
 import { keep } from './lib/env.mjs'
 
-const HOST = process.env.E2E_PROXMOX_HOST ?? '10.0.4.3'
-const VM_HOST = process.env.E2E_PROXMOX_VM_HOST ?? '10.0.4.2'
+const HOST = process.env.E2E_PROXMOX_HOST
+const VM_HOST = process.env.E2E_PROXMOX_VM_HOST
+const VM_NODE = process.env.E2E_PROXMOX_VM_NODE
+const skip = !(HOST && VM_HOST && VM_NODE) && 'set E2E_PROXMOX_HOST, E2E_PROXMOX_VM_HOST and E2E_PROXMOX_VM_NODE'
 const VMID = Number(process.env.E2E_PROXMOX_VMID ?? 9901)
 const KEY_FILE = process.env.E2E_PROXMOX_KEY_FILE ?? join(homedir(), '.ssh', 'id_ed25519')
 const NAME = 'kve-import-test'
@@ -44,6 +47,7 @@ function pve(host, script, timeout = 300_000) {
 }
 
 before(async () => {
+  if (skip) return
   // A fresh throwaway VM: cirros on local storage (so it must be read on its
   // own node) and a 64 MiB data disk of random bytes on shared Ceph.
   const out = pve(VM_HOST, `set -e
@@ -75,6 +79,7 @@ sha256sum kve-e2e-data.raw | cut -d' ' -f1`)
 })
 
 after(async () => {
+  if (skip) return
   if (gui) {
     if (gui.errors.length) console.log('browser errors:', gui.errors)
     await gui.close()
@@ -90,7 +95,7 @@ after(async () => {
   }
 })
 
-test('the server refuses hosts outside PROXMOX_ALLOWED_HOSTS, and a host key that does not match', async () => {
+test('the server refuses hosts outside PROXMOX_ALLOWED_HOSTS, and a host key that does not match', { skip }, async () => {
   await assert.rejects(gw.call('proxmox.hostKey', { host: '127.0.0.1', port: 22 }), /PROXMOX_ALLOWED_HOSTS/)
   await assert.rejects(
     gw.call('proxmox.connect', { host: HOST, user: 'root', privateKey: readFileSync(KEY_FILE, 'utf8'), fingerprint: 'SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' }, 60_000),
@@ -98,7 +103,7 @@ test('the server refuses hosts outside PROXMOX_ALLOWED_HOSTS, and a host key tha
   )
 })
 
-test('import a stopped Proxmox VM through the wizard; it boots from the copied disk', { timeout: 30 * 60_000 }, () => capture(gui, 'proxmox-import', async () => {
+test('import a stopped Proxmox VM through the wizard; it boots from the copied disk', { skip, timeout: 30 * 60_000 }, () => capture(gui, 'proxmox-import', async () => {
   const { page } = gui
   await createMenu(page, 'Import from Proxmox')
   const wizard = page.locator('[role=dialog]', { has: page.locator('[data-proxmox-import]') })
@@ -166,7 +171,7 @@ test('import a stopped Proxmox VM through the wizard; it boots from the copied d
   // The VM, as mapped.
   const vm = await get(gw, { apiVersion: 'kubevirt.io/v1', resource: 'virtualmachines', namespace: ns.name, name: NAME })
   const spec = vm.spec.template.spec
-  assert.equal(vm.metadata.annotations['kubevirt-webgui/imported-from'], `proxmox://${HOST}/pve-thin-2/${VMID}`)
+  assert.equal(vm.metadata.annotations['kubevirt-webgui/imported-from'], `proxmox://${HOST}/${VM_NODE}/${VMID}`)
   assert.equal(spec.domain.firmware.uuid, UUID)
   assert.equal(spec.domain.memory.guest, '512Mi')
   assert.equal(spec.domain.devices.interfaces[0].macAddress, MAC)

@@ -3,7 +3,18 @@
  * Used to arrange and assert what the UI tests do, and to test the server
  * directly.
  */
-import { token as adminToken, wsBase } from './env.mjs'
+import { base, token as adminToken, wsBase } from './env.mjs'
+
+/**
+ * Sign in at the server's gate, as its sign-in page does, and return the
+ * session cookie: with `AUTH_REQUIRED` (the default) no socket opens without it.
+ */
+async function sessionCookie(token) {
+  const response = await fetch(`${base}/auth/login`, { method: 'POST', body: new URLSearchParams({ token }), redirect: 'manual' })
+  const cookie = response.headers.getSetCookie().map((c) => c.split(';')[0]).find((c) => c.startsWith('kve_session='))
+  if (!cookie) throw new Error(`cannot sign in at ${base}: HTTP ${response.status}`)
+  return cookie
+}
 
 export class Gateway {
   constructor(url = `${wsBase}/ws`) {
@@ -20,6 +31,7 @@ export class Gateway {
 
   static async connect(token = adminToken) {
     const gw = new Gateway()
+    gw.token = token
     // A port-forward drops the odd stream under load; a real client retries too.
     for (let attempt = 1; ; attempt++) {
       try {
@@ -30,7 +42,6 @@ export class Gateway {
         await new Promise((r) => setTimeout(r, 2000 * attempt))
       }
     }
-    gw.token = token
     if (token) gw.user = (await gw.call('auth.login', { token })).user
     gw.subscribe('tasks', {}, (event) => gw.#onTask(event))
     return gw
@@ -63,9 +74,15 @@ export class Gateway {
     return this.reconnecting
   }
 
-  open() {
+  /** A socket on the server under test, signed in like this gateway. */
+  socket(url) {
+    return new WebSocket(url.startsWith('/') ? `${wsBase}${url}` : url, this.cookie ? { headers: { cookie: this.cookie } } : undefined)
+  }
+
+  async open() {
+    if (this.token) this.cookie = await sessionCookie(this.token)
     return new Promise((resolve, reject) => {
-      const ws = new WebSocket(this.url)
+      const ws = this.socket(this.url)
       this.ws = ws
       ws.onerror = (e) => reject(new Error(`cannot open ${this.url}: ${e.message ?? 'socket error'}`))
       ws.onclose = () => {

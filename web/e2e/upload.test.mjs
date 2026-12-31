@@ -7,27 +7,28 @@ import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { Gateway } from './lib/gateway.mjs'
 import { openGui } from './lib/browser.mjs'
-import { artifacts, wsBase } from './lib/env.mjs'
+import { artifacts } from './lib/env.mjs'
 import { testNamespace, get, waitFor, DV, PVC, VMI } from './lib/k8s.mjs'
 import { vmManifest } from './lib/fixtures.mjs'
+import { CIRROS_IMAGE } from './lib/cluster.mjs'
 import { avoidBadNodes } from './lib/placement.mjs'
 
-const IMAGE_URL = 'https://download.cirros-cloud.net/0.6.2/cirros-0.6.2-x86_64-disk.img'
-const IMAGE = join(artifacts, 'cirros-0.6.2-x86_64-disk.img')
+const IMAGE = join(artifacts, basename(CIRROS_IMAGE))
 const DISK = 'cirros-upload'
 const VM_NAME = 'from-upload'
-const CONTEXT = process.env.E2E_KUBE_CONTEXT ?? 'safewords'
+/** The kubectl context of the cluster the GUI under test runs in; unset when it runs elsewhere. */
+const CONTEXT = process.env.E2E_KUBE_CONTEXT
 
 let gw, ns, gui, startedAt
 
 before(async () => {
   if (!existsSync(IMAGE)) {
     mkdirSync(artifacts, { recursive: true })
-    const response = await fetch(IMAGE_URL)
-    assert.ok(response.ok, `download ${IMAGE_URL}: ${response.status}`)
+    const response = await fetch(CIRROS_IMAGE)
+    assert.ok(response.ok, `download ${CIRROS_IMAGE}: ${response.status}`)
     writeFileSync(IMAGE, Buffer.from(await response.arrayBuffer()))
   }
   startedAt = new Date(Date.now() - 5_000).toISOString()
@@ -71,7 +72,7 @@ test('Images → Upload streams the file into a DataVolume', { timeout: 15 * 60_
   await page.locator('main tr', { hasText: DISK }).getByText('Succeeded').first().waitFor({ timeout: 30_000 })
 })
 
-test('The bytes went from the in-cluster server straight to CDI', { timeout: 60_000 }, async () => {
+test('The bytes went from the in-cluster server straight to CDI', { skip: !CONTEXT && 'set E2E_KUBE_CONTEXT', timeout: 60_000 }, async () => {
   const logs = execFileSync('kubectl', ['--context', CONTEXT, '-n', 'kubevirt-webgui', 'logs', 'deploy/kubevirt-webgui', `--since-time=${startedAt}`], { encoding: 'utf8', env: { ...process.env, MSYS_NO_PATHCONV: '1' } })
   const opened = logs.split('\n').filter((l) => l.includes('upload opened') && l.includes(DISK))
   assert.ok(opened.length, 'the deployed server handled this upload')
@@ -97,7 +98,7 @@ test('A VM cloned from the uploaded disk boots', { timeout: 12 * 60_000 }, async
   // CirrOS prints its login prompt on the serial console once booted from the disk.
   const { path } = await gw.call('console.ticket', { namespace: ns.name, name: VM_NAME, kind: 'serial' })
   const output = await new Promise((resolve) => {
-    const socket = new WebSocket(`${wsBase}${path}`)
+    const socket = gw.socket(path)
     socket.binaryType = 'arraybuffer'
     let text = ''
     const done = () => {

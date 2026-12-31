@@ -6,6 +6,8 @@
  *   E2E_BROWSER     a Chromium-family executable (default: Edge, then Chrome)
  *   E2E_HEADED=1    watch the browser
  *   E2E_KEEP=1      leave test resources behind for inspection
+ *
+ * lib/cluster.mjs has the ones about the cluster: nodes, storage, CPU model.
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -33,6 +35,9 @@ export const browserPath =
 
 export const headed = process.env.E2E_HEADED === '1'
 export const keep = process.env.E2E_KEEP === '1'
+
+/** Nodes no test workload may run on (`E2E_AVOID_NODES`, comma-separated). */
+export const avoidNodes = (process.env.E2E_AVOID_NODES ?? '').split(',').map((n) => n.trim()).filter(Boolean)
 
 /** A short random suffix so parallel and repeated runs never collide. */
 export function suffix() {
