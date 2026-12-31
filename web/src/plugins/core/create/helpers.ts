@@ -241,13 +241,17 @@ export function formatHint(url: string): string | null {
 
 /** The file name from a URL, as a DNS-safe object name. */
 export function nameFromUrl(url: string): string {
-  const last = url.split(/[?#]/)[0].split('/').filter(Boolean).pop() ?? ''
+  let last = url.split(/[?#]/)[0].split('/').filter(Boolean).pop() ?? ''
+  try {
+    last = decodeURIComponent(last)
+  } catch {
+    /* a lone % is part of the name */
+  }
   return last
     .replace(/\.(xz|gz)$/i, '')
     .replace(/\.(iso|qcow2|img|raw|vmdk|vhdx?|ova)$/i, '')
     .toLowerCase()
-    .replace(/[^a-z0-9-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
     .slice(0, 50)
 }
 
