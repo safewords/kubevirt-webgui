@@ -7,14 +7,9 @@
  * merge patch treats arrays anyway.
  */
 import type { KObject } from '@/api/types'
-import type { ObjectContext } from '@/plugins/registry'
 import { k8s } from '@/api/k8s'
 
 export const VM_API = 'kubevirt.io/v1'
-
-export function vmRef(ctx: Pick<ObjectContext, 'name' | 'namespace'>) {
-  return { apiVersion: VM_API, resource: 'virtualmachines', namespace: ctx.namespace!, name: ctx.name }
-}
 
 export function copy<T>(value: T): T {
   return value === undefined ? value : JSON.parse(JSON.stringify(value))
@@ -27,15 +22,6 @@ export function patchVm(vm: KObject, patch: Record<string, any>) {
     { ...patch, metadata: { ...(patch.metadata ?? {}), resourceVersion: vm.metadata.resourceVersion } },
     'merge',
   )
-}
-
-/** Merge-patch `spec.template.spec`. */
-export function patchTemplate(vm: KObject, specPatch: Record<string, any>) {
-  return patchVm(vm, { spec: { template: { spec: specPatch } } })
-}
-
-export function template(vm: KObject | null | undefined): any {
-  return vm?.spec?.template?.spec ?? {}
 }
 
 export function disksOf(spec: any): any[] {
@@ -52,20 +38,6 @@ export function interfacesOf(spec: any): any[] {
 
 export function networksOf(spec: any): any[] {
   return spec?.networks ?? []
-}
-
-/** The patch that replaces the device lists given, leaving the others alone. */
-export function devicesPatch(lists: { disks?: any[]; volumes?: any[]; interfaces?: any[]; networks?: any[]; dataVolumeTemplates?: any[] }) {
-  const spec: Record<string, any> = {}
-  const devices: Record<string, any> = {}
-  if (lists.disks) devices.disks = lists.disks
-  if (lists.interfaces) devices.interfaces = lists.interfaces
-  if (Object.keys(devices).length) spec.domain = { devices }
-  if (lists.volumes) spec.volumes = lists.volumes
-  if (lists.networks) spec.networks = lists.networks
-  const patch: Record<string, any> = { spec: { template: { spec } } }
-  if (lists.dataVolumeTemplates) patch.spec.dataVolumeTemplates = lists.dataVolumeTemplates
-  return patch
 }
 
 export type DiskType = 'disk' | 'cdrom' | 'lun'
@@ -86,14 +58,13 @@ export interface VolumeInfo {
   /** The PVC holding the data, for DataVolume and PVC volumes. */
   claim?: string
   dataVolume?: boolean
-  hotpluggable?: boolean
   detail?: string
 }
 
 export function volumeInfo(volume: any): VolumeInfo {
   if (!volume) return { type: 'missing', label: 'no volume' }
-  if (volume.dataVolume) return { type: 'dataVolume', label: 'DataVolume', claim: volume.dataVolume.name, dataVolume: true, hotpluggable: !!volume.dataVolume.hotpluggable }
-  if (volume.persistentVolumeClaim) return { type: 'persistentVolumeClaim', label: 'PVC', claim: volume.persistentVolumeClaim.claimName, hotpluggable: !!volume.persistentVolumeClaim.hotpluggable }
+  if (volume.dataVolume) return { type: 'dataVolume', label: 'DataVolume', claim: volume.dataVolume.name, dataVolume: true }
+  if (volume.persistentVolumeClaim) return { type: 'persistentVolumeClaim', label: 'PVC', claim: volume.persistentVolumeClaim.claimName }
   if (volume.containerDisk) return { type: 'containerDisk', label: 'Container disk', detail: volume.containerDisk.image }
   if (volume.cloudInitNoCloud) return { type: 'cloudInitNoCloud', label: 'Cloud-init (NoCloud)' }
   if (volume.cloudInitConfigDrive) return { type: 'cloudInitConfigDrive', label: 'Cloud-init (ConfigDrive)' }
