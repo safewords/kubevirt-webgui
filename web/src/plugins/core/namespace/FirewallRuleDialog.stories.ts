@@ -125,6 +125,21 @@ export const PodLabelsLeftEmpty: Story = {
   },
 }
 
+/** Beside "Any" the range would mean nothing, and the rule would let everybody in. */
+export const AnyAndOthers: Story = {
+  async play() {
+    const form = await open()
+    await userEvent.click(form.getByRole('button', { name: 'Add source' }))
+    await set(form, 'Source 2: IP range', '10.0.0.0/8')
+    await expect(form.getByText('“Any” already covers every address: remove it, or the other sources')).toBeVisible()
+    await expect(add(form)).toBeDisabled()
+    await userEvent.click(form.getByRole('button', { name: 'Remove source 1' }))
+    await expect(form.getByLabelText('Source 1: IP range')).toHaveValue('10.0.0.0/8')
+    await waitFor(() => expect(add(form)).toBeEnabled())
+  },
+}
+
+const LONG = 'a-machine-whose-name-uses-all-of-the-sixty-three-letters-allowe'
 export const Refused: Story = {
   parameters: { app: { gateway: { 'resource.create': fail(422, 'Invalid', 'NetworkPolicy.networking.k8s.io is invalid: no') } } },
   async play() {

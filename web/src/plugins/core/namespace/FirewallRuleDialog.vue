@@ -129,6 +129,7 @@ function portProblem({ port }: Port): string | null {
 const problems = computed(() =>
   [
     isDnsLabel(name.value) ? null : 'the name takes lowercase letters, digits and dashes, up to 63 characters',
+    peers.length > 1 && peers.some((p) => p.kind === 'any') ? `“Any” already covers every address: remove it, or the other ${side.value.toLowerCase()}s` : null,
     ...peers.map(peerProblem),
     ...ports.map(portProblem),
   ].filter(Boolean),
