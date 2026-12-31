@@ -13,7 +13,7 @@ import BootOrderDialog from './BootOrderDialog.vue'
 import PlacementDialog from './PlacementDialog.vue'
 import YamlDialog from './YamlDialog.vue'
 import { disksOf, interfacesOf, validCpu, validSize } from './spec'
-import { updateTemplate, updateVm } from './update'
+import { replacing, updateTemplate, updateVm } from './update'
 import { SOFT_ANNOTATION, STRICT_ANNOTATION, isSoft, strictPlacement } from './placement'
 import type { KObject } from '@/api/types'
 
@@ -184,22 +184,20 @@ async function editPriority(ctx: ObjectContext) {
   if (result) saved('Priority class')
 }
 
-function yamlEditor(field: 'affinity' | 'tolerations', title: string, description: string) {
+function yamlEditor(field: 'affinity' | 'tolerations', title: string, description: string, check: (value: unknown) => string | null) {
   return async (ctx: ObjectContext) => {
     const result = await openDialog(YamlDialog, {
       title,
       description,
-      value: ctx.object?.spec?.template?.spec?.[field] ?? null,
-      // Replace, not merge: null the field first so removed rules go away.
-      submit: async (value: unknown) => {
-        await updateTemplate(ctx, () => ({ [field]: null }))
-        if (value !== null) await updateTemplate(ctx, () => ({ [field]: value }))
-        // Affinity written by hand is taken as the strict placement: soft
-        // placement's saved copy would be stale, so it is switched off.
-        if (field === 'affinity' && isSoft(ctx.object)) {
-          await updateVm(ctx, () => ({ metadata: { annotations: { [SOFT_ANNOTATION]: null, [STRICT_ANNOTATION]: null } } }))
-        }
-      },
+      check,
+      current: () => specOf(ctx)[field],
+      submit: (value: unknown) =>
+        updateVm(ctx, (vm) => ({
+          // Affinity written by hand is taken as the strict placement: soft
+          // placement's saved copy would be stale, so it is switched off.
+          metadata: field === 'affinity' && isSoft(vm) ? { annotations: { [SOFT_ANNOTATION]: null, [STRICT_ANNOTATION]: null } } : {},
+          spec: { template: { spec: { [field]: replacing(vm.spec?.template?.spec?.[field], value) } } },
+        })),
     })
     if (result) saved(title)
   }
@@ -250,14 +248,14 @@ export function optionRows(ctx: ObjectContext): OptionRow[] {
       icon: faDiagramProject,
       label: 'Affinity',
       value: spec.affinity ? Object.keys(spec.affinity).join(', ') : 'none',
-      edit: yamlEditor('affinity', 'Affinity', 'Node and pod (anti-)affinity rules, as in a pod spec — e.g. keep two replicas of a service on different nodes.'),
+      edit: yamlEditor('affinity', 'Affinity', 'Node and pod (anti-)affinity rules, as in a pod spec — e.g. keep two replicas of a service on different nodes.', (v) => (v instanceof Object && !Array.isArray(v) ? null : 'Write a mapping, such as nodeAffinity: or podAntiAffinity:')),
     },
     {
       id: 'tolerations',
       icon: faHandHoldingHeart,
       label: 'Tolerations',
       value: spec.tolerations?.length ? `${spec.tolerations.length} rule${spec.tolerations.length === 1 ? '' : 's'}` : 'none',
-      edit: yamlEditor('tolerations', 'Tolerations', 'A list of tolerations, as in a pod spec, to run on tainted nodes.'),
+      edit: yamlEditor('tolerations', 'Tolerations', 'A list of tolerations, as in a pod spec, to run on tainted nodes.', (v) => (Array.isArray(v) ? null : 'Write a list: every toleration starts with a dash')),
     },
     { id: 'hostname', icon: faIdCard, label: 'Hostname', value: `${spec.hostname ?? ctx.name}${spec.subdomain ? `.${spec.subdomain}` : ''}`, edit: editHostname },
     {

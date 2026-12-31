@@ -1,3 +1,4 @@
+import type { Directive } from 'vue'
 import { load } from 'js-yaml'
 
 /**
@@ -12,3 +13,6 @@ export function loadYaml(text: string): unknown {
   })
   return meaningful ? load(text) : null
 }
+
+/** Names the text field of the `YamlEditor` inside, which has no label of its own. */
+export const vNamed: Directive<HTMLElement, string> = (el, { value }) => el.querySelector('.cm-content')!.setAttribute('aria-label', value)

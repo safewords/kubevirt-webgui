@@ -63,3 +63,11 @@ export async function updateVm(ctx: ObjectContext, build: (vm: KObject) => Recor
 export function updateTemplate(ctx: ObjectContext, build: (spec: any, vm: KObject) => Record<string, any>) {
   return updateVm(ctx, (vm) => ({ spec: { template: { spec: build(vm.spec?.template?.spec ?? {}, vm) } } }))
 }
+
+const isMap = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
+
+/** `value` as a merge patch that replaces `old` rather than adding to it: what is gone becomes `null`. */
+export function replacing(old: unknown, value: unknown): unknown {
+  if (!isMap(old) || !isMap(value)) return value
+  return Object.fromEntries([...new Set([...Object.keys(old), ...Object.keys(value)])].map((key) => [key, key in value ? replacing(old[key], value[key]) : null]))
+}
