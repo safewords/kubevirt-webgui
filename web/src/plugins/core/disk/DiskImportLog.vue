@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** The CDI worker pod's log — importer, upload server or clone — while a disk fills. */
+/** The log of the CDI worker pod (importer, upload server or clone) while a disk fills. */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { faRotate, faPause, faPlay } from '@fortawesome/free-solid-svg-icons'
 import type { ObjectContext } from '@/plugins/registry'
@@ -7,6 +7,7 @@ import type { KObject } from '@/api/types'
 import { k8s } from '@/api/k8s'
 import { errorMessage } from '@/api/gateway'
 import { useWatch } from '@/stores/watch'
+import LoadError from '@/components/ui/LoadError.vue'
 import Notice from '@/components/ui/Notice.vue'
 
 const props = defineProps<{ ctx: ObjectContext }>()
@@ -43,20 +44,26 @@ const follow = ref(true)
 const scroller = ref<HTMLElement | null>(null)
 
 async function load() {
-  if (!selected.value) {
-    text.value = ''
-    return
-  }
+  const pod = selected.value
+  const box = scroller.value
+  // Someone who scrolled up to read is left where they are.
+  const atEnd = !box || box.scrollHeight - box.scrollTop - box.clientHeight < 24
   try {
-    text.value = await k8s.logs(props.ctx.namespace!, selected.value, { tailLines: 1000 })
+    const log = await k8s.logs(props.ctx.namespace!, pod, { tailLines: 1000 })
+    if (pod !== selected.value) return
+    text.value = log
     error.value = null
     await nextTick()
-    if (scroller.value) scroller.value.scrollTop = scroller.value.scrollHeight
+    if (atEnd && scroller.value) scroller.value.scrollTop = scroller.value.scrollHeight
   } catch (e) {
-    error.value = errorMessage(e)
+    if (pod === selected.value) error.value = errorMessage(e)
   }
 }
-watch(selected, load, { immediate: true })
+watch(selected, (pod) => {
+  text.value = ''
+  error.value = null
+  if (pod) load()
+}, { immediate: true })
 
 const phase = computed(() => props.ctx.related.dataVolume?.status?.phase as string | undefined)
 const active = computed(() => !!phase.value && !['Succeeded', 'Failed', 'Paused', 'WaitForFirstConsumer', 'PendingPopulation'].includes(phase.value))
@@ -69,20 +76,21 @@ onBeforeUnmount(() => clearInterval(timer))
 <template>
   <div class="flex h-full min-h-[420px] flex-col gap-2 p-3">
     <div class="flex flex-wrap items-center gap-2">
-      <h3 class="panel-title">Import log</h3>
+      <h2 class="panel-title">Import log</h2>
       <span v-if="phase" class="chip">{{ phase }}{{ ctx.related.dataVolume?.status?.progress && ctx.related.dataVolume.status.progress !== 'N/A' ? ` · ${ctx.related.dataVolume.status.progress}` : '' }}</span>
-      <select v-if="workers.length > 1" v-model="selected" class="input ml-auto w-72">
+      <select v-if="workers.length > 1" v-model="selected" class="input w-72 max-w-full sm:ml-auto" aria-label="Worker pod">
         <option v-for="p in workers" :key="p.metadata.uid" :value="p.metadata.name">{{ p.metadata.name }} ({{ p.status?.phase }})</option>
       </select>
-      <span v-else-if="selected" class="mono ml-auto text-fg-muted">{{ selected }}</span>
-      <button class="btn btn-sm" :class="selected ? '' : 'ml-auto'" :disabled="!active" @click="follow = !follow"><Fa :icon="follow ? faPause : faPlay" /> {{ follow ? 'Following' : 'Paused' }}</button>
-      <button class="btn btn-sm" :disabled="!selected" @click="load"><Fa :icon="faRotate" /> Refresh</button>
+      <span v-else-if="selected" class="mono break-all text-fg-muted sm:ml-auto">{{ selected }}</span>
+      <button type="button" class="btn btn-sm" :class="selected ? '' : 'ml-auto'" :disabled="!active" @click="follow = !follow"><Fa :icon="follow ? faPause : faPlay" /> {{ follow ? 'Following' : 'Paused' }}</button>
+      <button type="button" class="btn btn-sm" :disabled="!selected" @click="load"><Fa :icon="faRotate" /> Refresh</button>
     </div>
     <Notice v-if="!ctx.related.dataVolume" kind="info">This claim was not created by a DataVolume, so there is no import to follow.</Notice>
+    <LoadError v-else-if="pods.error.value" what="the worker pods" :error="pods.error.value" @retry="pods.retry" />
     <Notice v-else-if="pods.synced.value && !workers.length" kind="empty">
-      No importer pod is running{{ phase === 'Succeeded' ? ' — the import finished and CDI removed it' : phase ? ` (phase ${phase})` : '' }}.
+      No importer pod is running{{ phase === 'Succeeded' ? ': the import finished and CDI removed it' : phase ? ` (phase ${phase})` : '' }}.
     </Notice>
     <Notice v-if="error" kind="warning">{{ error }}</Notice>
-    <pre v-if="selected" ref="scroller" class="mono min-h-0 flex-1 overflow-auto rounded-md border border-line bg-surface-0 p-3 text-[12px] leading-relaxed whitespace-pre-wrap">{{ text || 'No output yet.' }}</pre>
+    <pre v-if="selected" ref="scroller" tabindex="0" role="region" :aria-label="`Log of ${selected}`" class="mono min-h-0 flex-1 overflow-auto rounded-md border border-line bg-surface-0 p-3 text-[12px] leading-relaxed whitespace-pre-wrap">{{ text || 'No output yet.' }}</pre>
   </div>
 </template>
