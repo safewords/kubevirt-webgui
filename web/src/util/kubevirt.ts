@@ -103,7 +103,7 @@ export function schedulingHints(message: string, spec: any, nodes: KObject[] = [
   const pinned = affinityHostnames(spec)
   const selectorHost = spec?.nodeSelector?.['kubernetes.io/hostname']
   const known = new Set(nodes.map((n) => n.metadata.name))
-  const missing = [...(pinned ?? []), ...(selectorHost ? [selectorHost] : [])].filter((h) => nodes.length && !known.has(h))
+  const missing = [...new Set([...(pinned ?? []), ...(selectorHost ? [selectorHost] : [])])].filter((h) => nodes.length && !known.has(h))
 
   if (/Insufficient memory/i.test(message)) {
     hints.push({

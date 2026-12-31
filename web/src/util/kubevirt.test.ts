@@ -97,6 +97,7 @@ describe('schedulingHints', () => {
     expect(problems(unmatched, { nodeSelector: { 'kubernetes.io/hostname': 'heron' } })[0]).toBe('Some nodes are ruled out by placement: it is pinned to heron.')
     expect(problems(unmatched, { nodeSelector: { 'kubernetes.io/hostname': 'egret' } })[0]).toContain('egret is not in the cluster.')
     expect(problems(unmatched, affinity([host('egret', 'bittern')]))[0]).toContain('limits it to egret, bittern. egret, bittern are not in the cluster.')
+    expect(problems(unmatched, { ...affinity([host('egret')]), nodeSelector: { 'kubernetes.io/hostname': 'egret' } })[0]).toContain(' egret is not in the cluster.')
     expect(problems(unmatched, affinity([host('egret')]), [])[0]).not.toContain('not in the cluster')
   })
 })
