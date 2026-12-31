@@ -14,17 +14,17 @@ import { toast } from '@/services/dialogs'
 const props = defineProps<{ namespace: string; quota?: KObject | null }>()
 const emit = defineEmits<{ close: [result?: boolean] }>()
 
-const FIELDS = [
+const FIELDS: Array<{ key: string; label: string; hint: string; count?: boolean }> = [
   { key: 'requests.cpu', label: 'CPU requests', hint: 'cores, e.g. 16 or 500m' },
   { key: 'limits.cpu', label: 'CPU limits', hint: 'cores' },
   { key: 'requests.memory', label: 'Memory requests', hint: 'e.g. 64Gi' },
   { key: 'limits.memory', label: 'Memory limits', hint: 'e.g. 64Gi' },
   { key: 'requests.storage', label: 'Storage requests', hint: 'total PVC size, e.g. 1Ti' },
-  { key: 'persistentvolumeclaims', label: 'Disks (PVCs)', hint: 'count' },
-  { key: 'count/virtualmachines.kubevirt.io', label: 'Virtual machines', hint: 'count' },
-  { key: 'count/virtualmachineinstances.kubevirt.io', label: 'Running VM instances', hint: 'count' },
-  { key: 'pods', label: 'Pods', hint: 'count (each running VM uses one)' },
-] as const
+  { key: 'persistentvolumeclaims', label: 'Disks (PVCs)', hint: 'count', count: true },
+  { key: 'count/virtualmachines.kubevirt.io', label: 'Virtual machines', hint: 'count', count: true },
+  { key: 'count/virtualmachineinstances.kubevirt.io', label: 'Running VM instances', hint: 'count', count: true },
+  { key: 'pods', label: 'Pods', hint: 'count (each running VM uses one)', count: true },
+]
 
 const editing = computed(() => !!props.quota)
 const name = ref(props.quota?.metadata.name ?? 'vm-quota')
@@ -35,8 +35,14 @@ const error = ref<string | null>(null)
 
 const nameProblem = computed(() => (isDnsLabel(name.value) ? null : 'Use lowercase letters, digits and dashes, up to 63 characters.'))
 const quantityPattern = /^[0-9]+(\.[0-9]+)?(m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?$/
-const problem = (f: (typeof FIELDS)[number]) => (hard[f.key].trim() && !quantityPattern.test(hard[f.key].trim()) ? 'Not a valid quantity' : null)
-const ready = computed(() => !nameProblem.value && !FIELDS.some(problem))
+function problem(f: (typeof FIELDS)[number]) {
+  const value = hard[f.key].trim()
+  if (!value) return null
+  if (f.count) return /^\d+k?$/.test(value) ? null : 'Not a whole number'
+  return quantityPattern.test(value) ? null : 'Not a valid quantity'
+}
+const empty = computed(() => FIELDS.every((f) => !hard[f.key].trim()))
+const ready = computed(() => !nameProblem.value && !FIELDS.some(problem) && (editing.value || !empty.value))
 
 async function save() {
   error.value = null
@@ -77,6 +83,7 @@ async function save() {
         </Field>
       </div>
       <p class="text-xs text-fg-muted">Leave a field empty for no limit. A quota on CPU or memory requires every pod in the namespace to declare it, the launcher pod of each VM included. KubeVirt declares the requests from the VM's memory and CPU, but not the limits.</p>
+      <p v-if="empty && !editing" class="text-xs text-fg-muted">Fill in at least one limit to create the quota.</p>
     </div>
     <template #footer>
       <button type="button" class="btn" @click="emit('close')">Cancel</button>

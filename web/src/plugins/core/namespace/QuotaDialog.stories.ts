@@ -57,6 +57,22 @@ export const Edit: Story = {
   },
 }
 
+/** Machines are counted whole, and a quota that limits nothing is not made. */
+export const WholeNumbers: Story = {
+  async play() {
+    const form = await open()
+    await expect(form.getByRole('button', { name: 'Create' })).toBeDisabled()
+    await expect(form.getByText(/Fill in at least one limit/)).toBeVisible()
+    for (const wrong of ['1.5', '2Gi', '-1']) {
+      await fill(form, { 'Virtual machines': wrong })
+      await expect(form.getByText('Not a whole number')).toBeVisible()
+      await expect(form.getByRole('button', { name: 'Create' })).toBeDisabled()
+    }
+    await fill(form, { 'Virtual machines': '2', Pods: '1k' })
+    await expect(form.getByRole('button', { name: 'Create' })).toBeEnabled()
+  },
+}
+
 /** What was filled in stays, to try again. */
 export const Refused: Story = {
   parameters: { app: { gateway: { 'resource.create': fail(403, 'Forbidden', 'resourcequotas is forbidden: User "ada" cannot create resource "resourcequotas"') } } },
