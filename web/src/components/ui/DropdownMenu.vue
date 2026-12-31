@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onUnmounted, ref, useId } from 'vue'
+import { nextTick, onUnmounted, ref, useId, watch } from 'vue'
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import { faChevronDown } from '@fortawesome/free-solid-svg-icons'
 
@@ -33,18 +33,41 @@ const open = ref(false)
 const root = ref<HTMLElement | null>(null)
 const toggler = ref<HTMLButtonElement | null>(null)
 
+/** How far the menu moves sideways to stay on the screen. */
+const shift = ref(0)
+const panel = ref<HTMLElement | null>(null)
+const MARGIN = 8
+
+function place() {
+  shift.value = 0
+  void nextTick(() => {
+    if (!panel.value) return
+    const { left, right } = panel.value.getBoundingClientRect()
+    const over = right + MARGIN - document.documentElement.clientWidth
+    shift.value = over > 0 ? -over : Math.max(0, MARGIN - left)
+  })
+}
+
 function onDocument(event: MouseEvent) {
   if (!root.value!.contains(event.target as Node)) close()
 }
 function close() {
   open.value = false
   document.removeEventListener('mousedown', onDocument)
+  window.removeEventListener('resize', place)
 }
 function toggle() {
   if (open.value) return close()
   open.value = true
   document.addEventListener('mousedown', onDocument)
+  window.addEventListener('resize', place)
+  place()
 }
+// Its entries would still work: "Ctrl+Alt+Del" into a console that is gone.
+watch(
+  () => props.disabled,
+  (disabled) => disabled && close(),
+)
 /** Focus went somewhere else by keyboard: an open menu would only cover it. */
 function onFocusOut(event: FocusEvent) {
   if (open.value && event.relatedTarget && !root.value!.contains(event.relatedTarget as Node)) close()
@@ -60,7 +83,7 @@ function onEscape(event: KeyboardEvent) {
 function choose(item: MenuItem) {
   close()
   // The entry is about to vanish. A dialog it opens gives focus back to this.
-  toggler.value?.focus()
+  if (panel.value?.contains(document.activeElement)) toggler.value!.focus()
   item.run()
 }
 onUnmounted(close)
@@ -86,6 +109,8 @@ onUnmounted(close)
     <div
       v-if="open"
       :id="id"
+      ref="panel"
+      :style="shift ? { translate: `${shift}px` } : undefined"
       class="card absolute top-full z-40 mt-1 max-h-[70dvh] w-max max-w-[calc(100vw-2rem)] min-w-[190px] overflow-y-auto py-1 shadow-xl shadow-black/30"
       :class="align === 'right' ? 'right-0' : 'left-0'"
     >
