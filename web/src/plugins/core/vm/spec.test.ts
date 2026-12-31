@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { copy, diskBus, diskType, interfaceBinding, networkLabel, nextName, validName, validQuantity, volumeInfo } from './spec'
+import { copy, diskBus, diskType, interfaceBinding, networkLabel, nextName, validCpu, validName, validSize, volumeInfo } from './spec'
 
 describe('volumeInfo', () => {
   it.each([
@@ -63,6 +63,17 @@ it('copies without sharing', () => {
 })
 
 it('takes the sizes Kubernetes takes', () => {
-  for (const good of ['20Gi', '512Mi', '1.5Gi', '20G', ' 4Gi ']) expect(validQuantity(good)).toBeNull()
-  for (const bad of ['', '20GB', '20 Gi', 'big', '20K']) expect(validQuantity(bad)).toMatch(/2Gi or 512Mi/)
+  for (const good of ['20Gi', '512Mi', '1.5Gi', '20G', ' 4Gi ']) expect(validSize(good)).toBeNull()
+  for (const bad of ['', '20GB', '20 Gi', 'big', '20K']) expect(validSize(bad)).toMatch(/2Gi or 512Mi/)
+})
+
+it('asks for a unit rather than taking a bare number for bytes', () => {
+  expect(validSize('4')).toBe('That is 4 bytes. Add a unit, e.g. 4Gi')
+  expect(validSize('2147483648')).toBeNull()
+  for (const nothing of ['0', '0Gi', '10Ki']) expect(validSize(nothing)).toBe('Too small')
+})
+
+it('takes a part of a CPU, and refuses none or a size', () => {
+  for (const good of ['2', '0.5', '500m', ' 1 ']) expect(validCpu(good)).toBeNull()
+  for (const bad of ['', '0', '2Gi', 'half']) expect(validCpu(bad)).toBe('Use a number of CPUs, e.g. 2 or 500m')
 })

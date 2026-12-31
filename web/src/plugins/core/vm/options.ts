@@ -12,7 +12,7 @@ import TagsDialog from './TagsDialog.vue'
 import BootOrderDialog from './BootOrderDialog.vue'
 import PlacementDialog from './PlacementDialog.vue'
 import YamlDialog from './YamlDialog.vue'
-import { disksOf, interfacesOf, validQuantity } from './spec'
+import { disksOf, interfacesOf, validCpu, validSize } from './spec'
 import { updateTemplate, updateVm } from './update'
 import { SOFT_ANNOTATION, STRICT_ANNOTATION, isSoft, strictPlacement } from './placement'
 import type { KObject } from '@/api/types'
@@ -144,10 +144,10 @@ async function editOvercommit(ctx: ObjectContext) {
     },
     description: 'What the scheduler reserves on the node, separately from what the guest sees. Requests below the guest size overcommit the node.',
     fields: [
-      { key: 'cpuRequest', label: 'CPU request', type: 'text', placeholder: 'derived from vCPUs', validate: (v: string) => (v ? validQuantity(v) : null) },
-      { key: 'cpuLimit', label: 'CPU limit', type: 'text', placeholder: 'none', validate: (v: string) => (v ? validQuantity(v) : null) },
-      { key: 'memoryRequest', label: 'Memory request', type: 'text', placeholder: 'guest memory', validate: (v: string) => (v ? validQuantity(v) : null) },
-      { key: 'memoryLimit', label: 'Memory limit', type: 'text', placeholder: 'none', validate: (v: string) => (v ? validQuantity(v) : null) },
+      { key: 'cpuRequest', label: 'CPU request', type: 'text', placeholder: 'derived from vCPUs', validate: (v: string) => (v ? validCpu(v) : null) },
+      { key: 'cpuLimit', label: 'CPU limit', type: 'text', placeholder: 'none', validate: (v: string) => (v ? validCpu(v) : null) },
+      { key: 'memoryRequest', label: 'Memory request', type: 'text', placeholder: 'guest memory', validate: (v: string) => (v ? validSize(v) : null) },
+      { key: 'memoryLimit', label: 'Memory limit', type: 'text', placeholder: 'none', validate: (v: string) => (v ? validSize(v) : null) },
     ],
     submit: (v: Record<string, any>) =>
       updateTemplate(ctx, () => ({

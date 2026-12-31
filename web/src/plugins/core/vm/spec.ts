@@ -8,6 +8,7 @@
  */
 import type { KObject } from '@/api/types'
 import { k8s } from '@/api/k8s'
+import { quantity } from '@/util/format'
 
 export const VM_API = 'kubevirt.io/v1'
 
@@ -102,13 +103,22 @@ export function nextName(prefix: string, taken: string[]): string {
   }
 }
 
-export const QUANTITY = /^\d+(\.\d+)?(Ki|Mi|Gi|Ti|Pi|k|M|G|T|P)?$/
+const SIZE = /^\d+(\.\d+)?(Ki|Mi|Gi|Ti|Pi|k|M|G|T|P)?$/
 
-export function validQuantity(value: string): string | null {
-  return QUANTITY.test(value.trim()) ? null : 'Use a Kubernetes quantity, e.g. 2Gi or 512Mi'
+/** Memory, or a disk. `4` would be four bytes, so it is asked about rather than taken. */
+export function validSize(value: string): string | null {
+  const size = value.trim()
+  if (!SIZE.test(size)) return 'Use a number with a unit, e.g. 2Gi or 512Mi'
+  if (quantity(size) >= 1024 ** 2) return null
+  return /^\d+$/.test(size) && Number(size) ? `That is ${size} bytes. Add a unit, e.g. ${size}Gi` : 'Too small'
 }
 
-export const DNS_LABEL = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/
+/** Processor time: `2`, `0.5` or `500m`. */
+export function validCpu(value: string): string | null {
+  return /^\d+(\.\d+)?m?$/.test(value.trim()) && quantity(value) > 0 ? null : 'Use a number of CPUs, e.g. 2 or 500m'
+}
+
+const DNS_LABEL = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/
 
 export function validName(value: string): string | null {
   if (!value) return 'A name is required'

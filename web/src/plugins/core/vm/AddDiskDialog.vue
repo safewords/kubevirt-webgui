@@ -18,7 +18,7 @@ import { useWatch } from '@/stores/watch'
 import { useInventory } from '@/plugins/core/inventory'
 import { openTaskLog } from '@/services/dialogs'
 import { bytes, quantity } from '@/util/format'
-import { copy, disksOf, nextName, validName, validQuantity, volumeInfo, volumesOf } from './spec'
+import { copy, disksOf, nextName, validName, validSize, volumeInfo, volumesOf } from './spec'
 import { updateVm } from './update'
 
 const props = defineProps<{ ctx: ObjectContext; cdrom?: boolean }>()
@@ -62,7 +62,7 @@ const problems = computed(() => {
   if (nameProblem) out.push(`Name: ${nameProblem}`)
   if (disksOf(spec.value).some((d) => d.name === form.name) || volumesOf(spec.value).some((v) => v.name === form.name)) out.push('Name: already used by this VM')
   if (form.source === 'blank') {
-    const sizeProblem = validQuantity(form.size)
+    const sizeProblem = validSize(form.size)
     if (sizeProblem) out.push(`Size: ${sizeProblem}`)
     if (inv.pvcs.some((p) => p.metadata.namespace === props.ctx.namespace && p.metadata.name === dvName.value)) out.push(`A disk named ${dvName.value} already exists; choose another name`)
   } else if (!form.claim) {

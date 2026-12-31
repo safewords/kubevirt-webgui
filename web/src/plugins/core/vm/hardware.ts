@@ -14,7 +14,7 @@ import { confirm, openDialog, run, toast } from '@/services/dialogs'
 import { bytes, quantity } from '@/util/format'
 import FormDialog from './FormDialog.vue'
 import NetworkDialog from './NetworkDialog.vue'
-import { copy, diskBus, diskType, disksOf, interfaceBinding, interfacesOf, networkLabel, networksOf, validQuantity, volumeInfo, volumesOf } from './spec'
+import { copy, diskBus, diskType, disksOf, interfaceBinding, interfacesOf, networkLabel, networksOf, validSize, volumeInfo, volumesOf } from './spec'
 import { updateTemplate, updateVm } from './update'
 
 export type RowKind =
@@ -195,8 +195,8 @@ export async function editMemory(ctx: ObjectContext) {
       overhead: !!domain.resources?.overcommitGuestOverhead,
     },
     fields: [
-      { key: 'guest', label: 'Guest memory', type: 'text', placeholder: '4Gi', hint: 'What the guest sees.', validate: (v: string) => validQuantity(v) },
-      { key: 'request', label: 'Memory request (overcommit)', type: 'text', placeholder: 'same as guest', hint: 'Reserve less than the guest sees to overcommit the node. Leave empty to reserve it all.', validate: (v: string) => (v ? validQuantity(v) : null) },
+      { key: 'guest', label: 'Guest memory', type: 'text', placeholder: '4Gi', hint: 'What the guest sees.', validate: (v: string) => validSize(v) },
+      { key: 'request', label: 'Memory request (overcommit)', type: 'text', placeholder: 'same as guest', hint: 'Reserve less than the guest sees to overcommit the node. Leave empty to reserve it all.', validate: (v: string) => (v ? validSize(v) : null) },
       { key: 'hugepages', label: 'Hugepages', type: 'select', options: [{ value: '', label: 'None' }, { value: '2Mi', label: '2 MiB' }, { value: '1Gi', label: '1 GiB' }] },
       { key: 'overhead', label: 'Do not reserve memory for QEMU overhead', type: 'checkbox', hint: 'overcommitGuestOverhead — packs more guests, risks OOM kills.' },
     ],
@@ -420,7 +420,7 @@ export async function resizeDisk(ctx: ObjectContext, name: string, pvc: KObject 
         label: 'New size',
         type: 'text',
         placeholder: '40Gi',
-        validate: (v: string) => validQuantity(v) ?? (quantity(v.trim()) <= current ? `Must be larger than ${bytes(current)}` : null),
+        validate: (v: string) => validSize(v) ?? (quantity(v.trim()) <= current ? `Must be larger than ${bytes(current)}` : null),
         hint: 'The storage class must allow volume expansion.',
       },
     ],
