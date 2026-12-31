@@ -152,6 +152,25 @@ export const RequestedAddress: Story = {
   },
 }
 
+/** The name follows the first port until someone types one, and a preset leaves that one alone. */
+export const Name: Story = {
+  args: { vm: 'a-machine-whose-name-uses-all-of-the-sixty-three-letters-allowe' },
+  async play() {
+    const form = await open()
+    const name = form.getByLabelText('Service name') as HTMLInputElement
+    await expect(name.value).toMatch(/^a-machine-.*[a-z]-ssh$/)
+    await expect(name.value.length).toBeLessThan(64)
+    await userEvent.click(form.getByRole('button', { name: 'Remove port 1' }))
+    await expect(name.value).toMatch(/-service$/)
+    await userEvent.click(form.getByRole('button', { name: 'RDP' }))
+    await waitFor(() => expect(name.value).toMatch(/-rdp$/))
+    await set(name, 'mine')
+    await userEvent.click(form.getByRole('button', { name: 'Remove port 1' }))
+    await userEvent.click(form.getByRole('button', { name: 'HTTPS' }))
+    await expect(name).toHaveValue('mine')
+  },
+}
+
 export const Refused: Story = {
   parameters: { app: { gateway: { 'resource.create': fail(409, 'AlreadyExists', 'services "web-1-ssh" already exists') } } },
   async play() {

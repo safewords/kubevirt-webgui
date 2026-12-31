@@ -36,7 +36,15 @@ const PRESETS = [
 
 const newPort = (name: string, port: number): PortRow => ({ name, port, targetPort: port, protocol: 'TCP', nodePort: null })
 const ports = reactive<PortRow[]>([newPort('ssh', 22)])
-const name = ref(toDnsLabel(`${props.vm}-ssh`))
+const typedName = ref<string | null>(null)
+/** What the first port is for, until someone names it. That end is never cut off a long name. */
+const name = computed({
+  get: () => {
+    const what = toDnsLabel(ports[0]?.name ?? '').slice(0, 15).replace(/-+$/, '') || 'service'
+    return typedName.value ?? `${props.vm.slice(0, 62 - what.length).replace(/-+$/, '')}-${what}`
+  },
+  set: (value) => (typedName.value = value),
+})
 const type = ref<'ClusterIP' | 'NodePort' | 'LoadBalancer'>('ClusterIP')
 const loadBalancerIP = ref('')
 const busy = ref(false)
@@ -45,7 +53,6 @@ const error = ref<string | null>(null)
 function preset(p: (typeof PRESETS)[number]) {
   if (ports.some((r) => r.port === p.port && r.protocol === p.protocol)) return
   ports.push(newPort(p.name, p.port))
-  if (ports.length === 1) name.value = toDnsLabel(`${props.vm}-${p.name}`)
 }
 
 /** A Service with several ports needs a name for each: a free one where none was given. */
