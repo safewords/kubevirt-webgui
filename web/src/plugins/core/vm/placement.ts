@@ -164,3 +164,32 @@ export function cephOnly(vm: KObject | null | undefined, pvcs: KObject[], storag
   }
   return { ok: true }
 }
+
+/** Whether a node meets a required node affinity, as the scheduler reads it. */
+export function affinityAllows(nodeAffinity: any, node: KObject): boolean {
+  const terms: any[] | undefined = nodeAffinity?.requiredDuringSchedulingIgnoredDuringExecution?.nodeSelectorTerms
+  if (!terms) return true
+  const labels = node.metadata.labels ?? {}
+  return terms.some((term) => {
+    const rules = [...(term.matchExpressions ?? []).map((e: any) => meets(e, labels[e.key])), ...(term.matchFields ?? []).map((e: any) => meets(e, node.metadata.name))]
+    // A term without rules matches no node.
+    return rules.length > 0 && rules.every(Boolean)
+  })
+}
+
+function meets({ operator, values = [] }: { operator: string; values?: string[] }, value: string | undefined): boolean {
+  switch (operator) {
+    case 'In':
+      return value !== undefined && values.includes(value)
+    case 'NotIn':
+      return value === undefined || !values.includes(value)
+    case 'Exists':
+      return value !== undefined
+    case 'DoesNotExist':
+      return value === undefined
+    case 'Gt':
+      return Number(value) > Number(values[0])
+    default:
+      return Number(value) < Number(values[0])
+  }
+}

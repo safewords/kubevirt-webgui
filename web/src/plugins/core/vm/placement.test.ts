@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { dataVolume, NAMESPACE, pvc, storageClass, vm } from '@/test/fixtures/objects'
-import { cephOnly, hasHostPin, HOST, hostPins, isSoft, placementPatch, SOFT_ANNOTATION, soften, STRICT_ANNOTATION, strictPlacement, type Placement } from './placement'
+import { dataVolume, NAMESPACE, node, pvc, storageClass, vm } from '@/test/fixtures/objects'
+import { affinityAllows, cephOnly, hasHostPin, HOST, hostPins, isSoft, placementPatch, SOFT_ANNOTATION, soften, STRICT_ANNOTATION, strictPlacement, type Placement } from './placement'
 
 const REQUIRED = 'requiredDuringSchedulingIgnoredDuringExecution'
 const PREFERRED = 'preferredDuringSchedulingIgnoredDuringExecution'
@@ -96,5 +96,32 @@ describe('disks every node can reach', () => {
   it('cannot tell for a VM without disks', () => {
     expect(reason(vm('app', { spec: { template: { spec: { volumes: null } } } }), [], [])).toBe('the VM has no disks to check')
     expect(reason(null, [], [])).toBe('the VM has no disks to check')
+  })
+})
+
+describe('a node the affinity allows', () => {
+  const heron = node('heron', { metadata: { labels: { zone: 'a', slots: '4' } } })
+  const rule = (operator: string, ...values: string[]) => ({ key: 'zone', operator, values })
+
+  it.each([
+    [rule('In', 'a', 'b'), true],
+    [rule('In', 'b'), false],
+    [{ key: 'rack', operator: 'In', values: ['a'] }, false],
+    [rule('NotIn', 'b'), true],
+    [rule('NotIn', 'a'), false],
+    [{ key: 'rack', operator: 'NotIn', values: ['a'] }, true],
+    [{ key: 'zone', operator: 'Exists' }, true],
+    [{ key: 'rack', operator: 'Exists' }, false],
+    [{ key: 'rack', operator: 'DoesNotExist' }, true],
+    [{ key: 'slots', operator: 'Gt', values: ['3'] }, true],
+    [{ key: 'slots', operator: 'Lt', values: ['3'] }, false],
+  ])('%o', (expression, allowed) => expect(affinityAllows(required({ matchExpressions: [expression] }), heron)).toBe(allowed))
+
+  it('needs one whole alternative, and any node will do without rules', () => {
+    expect(affinityAllows(null, heron)).toBe(true)
+    expect(affinityAllows(required({}), heron)).toBe(false)
+    expect(affinityAllows(required({ matchFields: [{ key: 'metadata.name', operator: 'In', values: ['heron'] }] }), heron)).toBe(true)
+    expect(affinityAllows(required({ matchExpressions: [rule('In', 'a'), rule('NotIn', 'a')] }, { matchExpressions: [rule('In', 'b')] }), heron)).toBe(false)
+    expect(affinityAllows(required({ matchExpressions: [rule('Exists')] }), node('bare', { metadata: { labels: null } }))).toBe(false)
   })
 })
