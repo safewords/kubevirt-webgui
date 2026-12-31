@@ -2,6 +2,7 @@
  * Clipboard access that also works over plain HTTP on a LAN address, where
  * browsers withhold `navigator.clipboard` (it needs a secure context).
  */
+import { topModal } from '@/services/dialogs'
 
 export async function copyText(text: string): Promise<boolean> {
   if (window.isSecureContext && navigator.clipboard) {
@@ -17,7 +18,10 @@ export async function copyText(text: string): Promise<boolean> {
   area.setAttribute('readonly', '')
   area.style.position = 'fixed'
   area.style.opacity = '0'
-  document.body.appendChild(area)
+  // Everything outside an open dialog is inert, and what is inert cannot be selected.
+  const before = document.activeElement as HTMLElement | null
+  ;(topModal.value ?? document.body).appendChild(area)
+  area.focus({ preventScroll: true })
   area.select()
   let ok = false
   try {
@@ -26,6 +30,7 @@ export async function copyText(text: string): Promise<boolean> {
     ok = false
   }
   area.remove()
+  before?.focus()
   return ok
 }
 

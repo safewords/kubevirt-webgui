@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { copyText, readText } from './clipboard'
+import { modalClosed, modalOpened } from '@/services/dialogs'
 
 
 const secure = (value: boolean) => vi.stubGlobal('isSecureContext', value)
@@ -43,6 +44,24 @@ describe('copyText', () => {
     expect(await copyText('one\ntwo')).toBe(true)
     expect(copied).toBe('one\ntwo')
     expect(document.querySelector('textarea')).toBeNull()
+  })
+  it('copies from inside the open dialog, where the rest of the page is inert, and gives focus back', async () => {
+    secure(false)
+    const dialog = document.body.appendChild(document.createElement('dialog'))
+    const button = dialog.appendChild(document.createElement('button'))
+    dialog.open = true
+    button.focus()
+    modalOpened(dialog)
+    let within = false
+    const select = command
+    command = () => {
+      within = dialog.contains(document.querySelector('textarea'))
+      return select()
+    }
+    expect(await copyText('token')).toBe(true)
+    modalClosed(dialog)
+    expect(within).toBe(true)
+    expect(document.activeElement).toBe(button)
   })
   it('says so when nothing works', async () => {
     secure(false)
