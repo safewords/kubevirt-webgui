@@ -87,7 +87,8 @@ async function attach(device: KObject) {
 
     <section>
       <h2 class="panel-title mb-2">Attached to this VM</h2>
-      <DataTable label="USB devices of this VM" :columns="claimColumns" :rows="mine" :row-key="(c) => c.metadata.uid" empty-text="No USB devices are claimed for this VM">
+      <LoadError v-if="usb.claimsError" what="the USB claims" :error="usb.claimsError" @retry="usb.retryClaims" />
+      <DataTable v-else label="USB devices of this VM" :columns="claimColumns" :rows="mine" :loading="!usb.claimsSynced" :row-key="(c) => c.metadata.uid" empty-text="No USB devices are claimed for this VM">
         <template #cell-phase="{ value }"><span :class="value === 'Attached' ? 'text-ok' : 'text-warn'">{{ value ?? 'Pending' }}</span></template>
         <template #cell-message="{ row, value }">
           <span class="flex items-center gap-2">

@@ -120,6 +120,26 @@ export const NotAllowed: Story = {
   },
 }
 
+/** Neither list can be read: it does not say that nothing is attached. */
+export const CannotRead: Story = {
+  parameters: { app: { denied: ['list usbdevices', 'list usbdeviceclaims'] } },
+  async play({ canvas }) {
+    await expect(await canvas.findByText('You may not see the USB claims')).toBeVisible()
+    await expect(await canvas.findByText('You may not see the USB devices')).toBeVisible()
+    await expect(canvas.queryByText('No USB devices are claimed for this VM')).toBeNull()
+    const before = calls('watch').length
+    for (const again of canvas.getAllByRole('button', { name: 'Try again' })) await userEvent.click(again)
+    await waitFor(() => expect(calls('watch').length).toBeGreaterThan(before + 1))
+  },
+}
+
+export const Loading: Story = {
+  parameters: { app: { gateway: { 'watch usbdevices': never, 'watch usbdeviceclaims': never } } },
+  async play({ canvas }) {
+    await waitFor(() => expect(canvas.getAllByText('Loading…')).toHaveLength(2))
+  },
+}
+
 export const Empty: Story = {
   parameters: { app: { objects: usbReady } },
   async play({ canvas }) {
