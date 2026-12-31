@@ -28,6 +28,7 @@ interface ProgressEvent {
 
 const props = withDefaults(defineProps<{ namespace: string; name: string; compact?: boolean }>(), { compact: false })
 const state = ref<ProgressEvent | null>(null)
+const refused = ref('')
 let sub: Subscription | null = null
 
 watch(
@@ -35,7 +36,13 @@ watch(
   () => {
     sub?.close()
     state.value = null
-    sub = gateway.subscribe('migration.progress', { namespace: props.namespace, name: props.name }, (event: ProgressEvent) => (state.value = event))
+    refused.value = ''
+    sub = gateway.subscribe(
+      'migration.progress',
+      { namespace: props.namespace, name: props.name },
+      (event: ProgressEvent) => (state.value = event),
+      (error) => (refused.value = error?.message ?? ''),
+    )
   },
   { immediate: true },
 )
@@ -90,4 +97,5 @@ const summary = computed(() => {
       <div v-if="state.unavailable" class="text-[12px] text-fg-subtle">Transfer figures unavailable: {{ state.unavailable }}</div>
     </div>
   </template>
+  <div v-else-if="refused" class="text-[12px] text-fg-subtle">Transfer figures unavailable: {{ refused }}</div>
 </template>
