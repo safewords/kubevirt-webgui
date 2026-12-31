@@ -76,7 +76,37 @@ export const ClosedWithTheX: Story = {
   },
 }
 
-/** A click beside the card closes it, unless someone has begun to fill it in. */
+/** A click beside the card does not throw away what was typed. Escape and Cancel still do. */
+export const ClickedBesideWhenFilledIn: Story = {
+  async play() {
+    const user = await realUser()
+    await waitFor(() => expect(screen.getByLabelText('Name')).toHaveFocus())
+    await user.keyboard('render-farm')
+    await user.click(page(), { position: { x: 5, y: 5 } })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    await expect(closed).not.toHaveBeenCalled()
+    await expect(screen.getByLabelText('Name')).toHaveValue('render-farm')
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(closed).toHaveBeenCalledWith(undefined))
+  },
+}
+
+/** Double-clicking the button that opens it does not close it again. */
+export const OpenedWithADoubleClick: Story = {
+  async play() {
+    const user = await realUser()
+    await waitFor(() => expect(screen.getByLabelText('Name')).toHaveFocus())
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    closed.mockClear()
+    await user.dblClick(opener()!)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    await expect(page()).toBeVisible()
+    await expect(closed).not.toHaveBeenCalled()
+  },
+}
+
+/** A click beside the card closes it. */
 export const ClickedBeside: Story = {
   async play() {
     const user = await realUser()

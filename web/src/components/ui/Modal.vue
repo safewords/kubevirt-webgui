@@ -39,6 +39,14 @@ onBeforeUnmount(() => {
   host.value!.close()
 })
 
+/** Something was typed or ticked: a click that misses the card must not throw it away. */
+const touched = ref(false)
+
+function onBeside(event: MouseEvent) {
+  // The second half of a double click on what opened the dialog lands here too.
+  if (props.closable && !touched.value && event.detail < 2) emit('close')
+}
+
 /** Escape. The parent decides: it takes the dialog away, or keeps it. */
 function onCancel(event: Event) {
   event.preventDefault()
@@ -66,7 +74,8 @@ function onNativeClose() {
     class="fixed inset-0 m-0 h-full max-h-none w-full max-w-none items-center justify-center bg-black/50 p-4 text-fg backdrop:bg-transparent open:flex"
     @cancel="onCancel"
     @close="onNativeClose"
-    @mousedown.self="closable && emit('close')"
+    @input="touched = true"
+    @mousedown.self="onBeside"
   >
     <div class="card flex max-h-[92dvh] flex-col shadow-2xl shadow-black/40" :style="large ? { width: 'min(1200px, 96vw)', height: '86dvh' } : { width: `min(${width}, 100%)` }">
       <header class="flex h-10 shrink-0 items-center gap-2 border-b border-line px-3">
