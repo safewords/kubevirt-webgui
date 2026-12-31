@@ -48,6 +48,28 @@ export const LeasedOutside: Story = {
   },
 }
 
+/** Two waiting: one for a device, one the controller has not looked at yet. */
+export const ClaimsWaiting: Story = {
+  parameters: {
+    app: {
+      objects: () => [
+        ...usbObjects(),
+        usbClaim('scanner', 'database', { metadata: { creationTimestamp: ago(3 * HOUR) }, spec: { selector: { vendorId: '1209', productId: '0009', serial: null } }, status: { phase: 'Pending', message: 'no free UsbDevice matches the selector' } }),
+        usbClaim('meter', 'database', { metadata: { creationTimestamp: ago(12 * DAY) }, status: { phase: 'DeviceUnavailable', deviceName: 'usb-1209-0005-7788', sourceNode: 'plover', message: 'device usb-1209-0005-7788 is Lost (last seen on plover)' } }),
+        usbClaim('fresh', 'database', { metadata: { creationTimestamp: ago(40_000) } }),
+      ],
+    },
+  },
+  async play({ canvas }) {
+    await canvas.findByText('virtual-machines/scanner')
+    await expect(count(canvas, 'Claims waiting')).toHaveTextContent('3')
+    await expect(canvas.getByText('plover → ?')).toBeVisible()
+    const names = () => claims(canvas).getAllByRole('row').slice(1).map((r: HTMLElement) => (r as HTMLTableRowElement).cells[0].textContent)
+    await userEvent.click(canvas.getByRole('button', { name: 'Age' }))
+    await expect(names()).toEqual(['virtual-machines/fresh', 'virtual-machines/scanner', 'virtual-machines/web-1-radio', 'virtual-machines/meter'])
+  },
+}
+
 export const NotAllowed: Story = {
   parameters: { app: { denied: ['create usbdeviceclaims', 'delete usbdeviceclaims'] } },
   async play({ canvas }) {

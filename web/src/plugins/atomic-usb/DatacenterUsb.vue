@@ -6,7 +6,7 @@ import type { KObject } from '@/api/types'
 import { openDialog } from '@/services/dialogs'
 import DataTable, { type Column } from '@/components/ui/DataTable.vue'
 import LoadError from '@/components/ui/LoadError.vue'
-import { age } from '@/util/format'
+import { duration } from '@/util/format'
 import { routeTo } from '@/util/nav'
 import AttachUsbDialog from './AttachUsbDialog.vue'
 import UsbDevicesTable from './UsbDevicesTable.vue'
@@ -37,7 +37,7 @@ const claimColumns: Column<KObject>[] = [
   { key: 'selector', label: 'Selector', value: (c) => Object.entries(c.spec?.selector ?? {}).filter(([, v]) => v).map(([k, v]) => `${k}=${v}`).join(' ') },
   { key: 'route', label: 'Path', value: (c) => (c.status?.sourceNode ? `${c.status.sourceNode} → ${c.status.connection?.node ?? '?'}` : '') },
   { key: 'connection', label: 'Connection', value: (c) => c.status?.connection?.state ?? '' },
-  { key: 'age', label: 'Age', value: (c) => age(c.metadata.creationTimestamp) },
+  { key: 'age', label: 'Age', value: (c) => Date.now() - Date.parse(c.metadata.creationTimestamp!) },
 ]
 </script>
 
@@ -73,7 +73,7 @@ const claimColumns: Column<KObject>[] = [
         </template>
         <template #cell-age="{ row, value }">
           <span class="flex items-center gap-2">
-            <span class="text-fg-muted">{{ value }}</span>
+            <span class="text-fg-muted">{{ duration(value as number) }}</span>
             <button type="button" class="btn btn-sm btn-ghost ml-auto text-bad" :disabled="!canDetach(row.metadata.namespace)" @click.stop="detachClaim(row)"><Fa :icon="faLinkSlash" /> Detach</button>
           </span>
         </template>
