@@ -85,8 +85,8 @@ const cpuModel = computed(() => Object.keys(node.value?.metadata.labels ?? {}).f
       <div class="space-y-4 p-3">
         <LoadError v-if="refused" what="the usage of this node" :error="refused" @retry="measure" />
         <Notice v-else-if="missing" kind="info">{{ missing }}</Notice>
-        <Gauge label="CPU" :value="latest && cpuCap ? latest.cpu / cpuCap : null" :detail="`${latest ? cores(latest.cpu) : '—'} of ${cores(cpuCap)} cores`" />
-        <Gauge label="Memory" :value="latest && memCap ? latest.memory / memCap : null" :detail="`${latest ? bytes(latest.memory) : '—'} of ${bytes(memCap)}`" />
+        <Gauge label="CPU" :value="latest && cpuCap ? latest.cpu / cpuCap : null" :detail="`${latest ? `${cores(latest.cpu)} ` : ''}of ${cores(cpuCap)} cores`" />
+        <Gauge label="Memory" :value="latest && memCap ? latest.memory / memCap : null" :detail="`${latest ? `${bytes(latest.memory)} ` : ''}of ${bytes(memCap)}`" />
         <dl class="kv">
           <dt>Capacity</dt>
           <dd>{{ capacity ? `${capacity.cpu} CPU · ${bytes(quantity(capacity.memory))} · ${capacity.pods} pods` : '—' }}</dd>

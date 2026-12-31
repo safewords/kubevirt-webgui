@@ -74,6 +74,7 @@ export const NotReadyAndCordoned: Story = {
 export const NothingMeasured: Story = {
   async play({ canvas }) {
     await expect(await canvas.findByText('metrics-server has no measurements of this node.')).toBeVisible()
+    await expect(canvas.getByText('of 32.0 cores')).toBeVisible()
   },
 }
 
