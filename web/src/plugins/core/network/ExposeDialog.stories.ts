@@ -78,6 +78,22 @@ export const Problems: Story = {
   },
 }
 
+export const HalfAPort: Story = {
+  async play() {
+    const form = await open()
+    for (const label of ['Port', 'Guest port']) {
+      const field = port(form, 1).getByLabelText(label)
+      for (const wrong of ['22.5', '']) {
+        await set(field, wrong)
+        await expect(form.getByText('ports must be whole numbers from 1 to 65535')).toBeVisible()
+        await expect(create(form)).toBeDisabled()
+      }
+      await set(field, '22')
+      await waitFor(() => expect(create(form)).toBeEnabled())
+    }
+  },
+}
+
 /** A node port typed before turning back to ClusterIP is not used, so it is in nobody's way. */
 export const NodePortLeftBehind: Story = {
   async play() {

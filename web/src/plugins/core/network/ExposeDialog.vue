@@ -81,7 +81,7 @@ const service = computed(() => ({
   },
 }))
 
-const isPort = (n: number | '') => Number(n) >= 1 && Number(n) <= 65535
+const isPort = (n: number | '') => Number.isInteger(n) && Number(n) >= 1 && Number(n) <= 65535
 const problems = computed(() => {
   const list: string[] = []
   if (!isDnsLabel(name.value)) list.push('the name takes lowercase letters, digits and dashes, up to 63 characters')
