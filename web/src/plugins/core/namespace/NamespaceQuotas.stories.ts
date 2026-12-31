@@ -58,6 +58,39 @@ export const AddEditAndRemove: Story = {
   },
 }
 
+/** Sizes read as sizes and numbers of things as numbers, whatever is in their names. */
+export const SizesAndCounts: Story = {
+  parameters: {
+    app: {
+      objects: () => [
+        ...usualObjects(),
+        quota(
+          'mixed',
+          {
+            'count/volumesnapshots.snapshot.storage.k8s.io': '20',
+            'fast.storageclass.storage.k8s.io/persistentvolumeclaims': '8',
+            'fast.storageclass.storage.k8s.io/requests.storage': '2Ti',
+            'hugepages-2Mi': '4Gi',
+            'limits.ephemeral-storage': '10Gi',
+            memory: '8Gi',
+          },
+          { memory: '7680Mi', 'fast.storageclass.storage.k8s.io/persistentvolumeclaims': '7' },
+        ),
+      ],
+    },
+  },
+  async play({ canvas }) {
+    await expect(await usage(canvas, 'mixed')).toEqual({
+      'count/volumesnapshots.snapshot.storage.k8s.io': ['0', '20', '0%'],
+      'fast.storageclass.storage.k8s.io/persistentvolumeclaims': ['7', '8', '88%'],
+      'fast.storageclass.storage.k8s.io/requests.storage': ['0 B', '2.0 TiB', '0%'],
+      'hugepages-2Mi': ['0 B', '4.0 GiB', '0%'],
+      'limits.ephemeral-storage': ['0 B', '10.0 GiB', '0%'],
+      memory: ['7.5 GiB', '8.0 GiB', '94%'],
+    })
+  },
+}
+
 /** Just made: the controller has not counted yet, one only counts some pods, and one limits nothing. */
 export const NotCountedYet: Story = {
   parameters: {

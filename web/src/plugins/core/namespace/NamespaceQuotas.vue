@@ -22,7 +22,8 @@ const canCreate = computed(() => may('create'))
 const canUpdate = computed(() => may('patch'))
 const canDelete = computed(() => may('delete'))
 
-const isBytes = (key: string) => /memory|storage/.test(key)
+/** Memory and storage are sizes, also per storage class; a number of claims, or of objects whose group has "storage" in it, is not. */
+const isBytes = (key: string) => !key.startsWith('count/') && (/(^|[./])(memory|storage|ephemeral-storage)$/.test(key) || /^(requests\.|limits\.)?hugepages-/.test(key))
 const show = (key: string, value: string) => (isBytes(key) ? bytes(quantity(value)) : value)
 
 function rows(quota: KObject) {
