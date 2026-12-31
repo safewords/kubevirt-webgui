@@ -3,60 +3,61 @@
  * noVNC over the console proxy. The ticket is fetched over the gateway, then
  * redeemed once by the byte socket — the Proxmox vncproxy/vncwebsocket dance.
  */
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import RFB from '@novnc/novnc'
-import {
-  faKeyboard, faExpand, faPlug, faRotateRight, faClipboard, faUpRightFromSquare, faArrowsLeftRight, faCompress,
-} from '@fortawesome/free-solid-svg-icons'
-import { gateway, errorMessage } from '@/api/gateway'
-import { vmApi } from '@/api/k8s'
+import { faKeyboard, faPlug, faClipboard, faArrowsLeftRight, faCompress } from '@fortawesome/free-solid-svg-icons'
 import DropdownMenu, { type MenuItem } from '@/components/ui/DropdownMenu.vue'
+import { ask } from '@/services/dialogs'
 import { readText } from '@/util/clipboard'
+import { keysymsFor } from '@/util/keysyms'
+import ConsoleFrame from './ConsoleFrame.vue'
+import { mayTakeFocus, useConsole } from './useConsole'
 
 const props = withDefaults(defineProps<{ namespace: string; name: string; standalone?: boolean }>(), { standalone: false })
 
 const screen = ref<HTMLElement | null>(null)
-const wrapper = ref<HTMLElement | null>(null)
-const status = ref<'connecting' | 'connected' | 'disconnected' | 'error'>('connecting')
-const message = ref('')
 const scale = ref(true)
+const note = ref('')
 let rfb: RFB | null = null
 
-async function connect() {
-  disconnect()
-  status.value = 'connecting'
-  message.value = ''
-  try {
-    const { path } = await vmApi.consoleTicket(props.namespace, props.name, 'vnc')
-    rfb = new RFB(screen.value!, gateway.url(path), { shared: true, wsProtocols: [] })
-    rfb.scaleViewport = scale.value
-    rfb.resizeSession = false
-    rfb.background = 'rgb(18, 20, 23)'
-    rfb.focusOnClick = true
-    rfb.addEventListener('connect', () => {
-      status.value = 'connected'
-      rfb?.focus()
-    })
-    rfb.addEventListener('disconnect', (event: any) => {
-      status.value = event.detail?.clean ? 'disconnected' : 'error'
-      message.value = event.detail?.clean ? 'The console closed.' : 'The console connection failed or was lost.'
-      rfb = null
-    })
-  } catch (e) {
-    status.value = 'error'
-    message.value = errorMessage(e)
+const { status, message, connect, connected, failed } = useConsole(props, { kind: 'vnc', attach, detach })
+const isConnected = computed(() => status.value === 'connected')
+
+function attach(socket: WebSocket) {
+  const mine = new RFB(screen.value!, socket, { shared: true })
+  rfb = mine
+  mine.scaleViewport = scale.value
+  mine.resizeSession = false
+  mine.background = 'rgb(18, 20, 23)'
+  mine.focusOnClick = true
+  mine.addEventListener('connect', () => {
+    connected()
+    const canvas = screen.value!.querySelector('canvas')!
+    canvas.tabIndex = 0
+    canvas.setAttribute('role', 'application')
+    canvas.setAttribute('aria-label', `Screen of ${props.name}. Shift+F6 leaves it.`)
+    canvas.addEventListener('blur', () => releaseModifiers(canvas))
+    if (mayTakeFocus()) mine.focus()
+  })
+  /** It gave up by itself. When it was the connection that ended, `useConsole` knows why. */
+  const givesUp = (why: string) => {
+    if (rfb !== mine) return
+    rfb = null
+    if (socket.readyState !== WebSocket.CLOSED) failed(why)
   }
+  mine.addEventListener('securityfailure', (event) => givesUp(`The VM refused the connection: ${(event as CustomEvent<{ reason?: string }>).detail.reason ?? 'no reason given'}`))
+  mine.addEventListener('disconnect', () => givesUp('The VM sent something that noVNC does not understand.'))
 }
 
-function disconnect() {
-  if (rfb) {
-    try {
-      rfb.disconnect()
-    } catch {
-      /* already gone */
-    }
-    rfb = null
-  }
+function detach() {
+  const mine = rfb
+  rfb = null
+  mine?.disconnect()
+}
+
+/** Someone who leaves with a key held down lets go of it elsewhere, and the guest would think it still held. */
+function releaseModifiers(canvas: HTMLElement) {
+  for (const code of ['ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight']) canvas.dispatchEvent(new KeyboardEvent('keyup', { code }))
 }
 
 function toggleScale() {
@@ -65,31 +66,21 @@ function toggleScale() {
 }
 
 async function paste() {
-  try {
-    // Over plain HTTP the clipboard is off limits; ask for the text instead.
-    const text = (await readText()) ?? window.prompt('Text to type into the guest:') ?? ''
+  note.value = ''
+  // Over plain HTTP the clipboard is off limits; ask for the text instead.
+  const text = (await readText()) ?? (await ask({ title: 'Paste into the VM', label: 'Text to type into the VM', confirmText: 'Type it', multiline: true }))
+  if (text === undefined) return
+  if (!text) note.value = 'There is no text on the clipboard.'
+  else if (!rfb) note.value = 'The text was not typed: the console is no longer connected.'
+  else {
     // Type it: guests rarely run a clipboard agent, but they always read keys.
-    for (const ch of text) {
-      const code = ch.codePointAt(0)!
-      const keysym = ch === '\n' ? 0xff0d : code < 0x100 ? code : 0x01000000 + code
-      rfb?.sendKey(keysym, null)
-    }
-  } catch (e) {
-    message.value = errorMessage(e)
+    for (const keysym of keysymsFor(text)) rfb.sendKey(keysym, null)
+    rfb.focus()
   }
 }
 
-function fullscreen() {
-  if (document.fullscreenElement) document.exitFullscreen()
-  else wrapper.value?.requestFullscreen()
-}
-
-function popout() {
-  window.open(`/console/${encodeURIComponent(props.namespace)}/${encodeURIComponent(props.name)}?kind=vnc`, `vnc-${props.namespace}-${props.name}`, 'width=1100,height=760')
-}
-
 const keys: MenuItem[] = [
-  { id: 'cad', title: 'Ctrl+Alt+Del', run: () => rfb?.sendCtrlAltDel() },
+  { id: 'cad', title: 'Ctrl+Alt+Del', run: () => rfb!.sendCtrlAltDel() },
   { id: 'caf1', title: 'Ctrl+Alt+F1', run: () => combo([0xffe3, 0xffe9, 0xffbe]) },
   { id: 'caf2', title: 'Ctrl+Alt+F2', run: () => combo([0xffe3, 0xffe9, 0xffbf]) },
   { id: 'caf7', title: 'Ctrl+Alt+F7', run: () => combo([0xffe3, 0xffe9, 0xffc4]) },
@@ -100,42 +91,27 @@ const keys: MenuItem[] = [
 ]
 
 function combo(keysyms: number[]) {
-  if (!rfb) return
-  for (const k of keysyms) rfb.sendKey(k, null, true)
-  for (const k of [...keysyms].reverse()) rfb.sendKey(k, null, false)
+  for (const k of keysyms) rfb!.sendKey(k, null, true)
+  for (const k of [...keysyms].reverse()) rfb!.sendKey(k, null, false)
 }
-
-onMounted(connect)
-onBeforeUnmount(disconnect)
 </script>
 
 <template>
-  <div ref="wrapper" class="flex h-full min-h-0 flex-col bg-[#121417]">
-    <div class="flex h-9 shrink-0 items-center gap-1.5 border-b border-line bg-surface-1 px-2">
-      <span class="mr-2 flex items-center gap-1.5 text-xs">
-        <span class="size-2 rounded-full" :class="{ 'bg-ok': status === 'connected', 'bg-info animate-pulse': status === 'connecting', 'bg-fg-subtle': status === 'disconnected', 'bg-bad': status === 'error' }" />
-        <span class="text-fg-muted">noVNC · {{ status }}</span>
-      </span>
-      <DropdownMenu :items="keys" :icon="faKeyboard" title="Keys" :disabled="status !== 'connected'" button-class="btn-sm" />
-      <button class="btn btn-sm" :disabled="status !== 'connected'" title="Type the clipboard into the guest" @click="paste"><Fa :icon="faClipboard" /> Paste</button>
-      <button class="btn btn-sm" @click="toggleScale" :title="scale ? 'Show at native size' : 'Scale to fit'"><Fa :icon="scale ? faArrowsLeftRight : faCompress" /> {{ scale ? 'Scaled' : '1:1' }}</button>
-      <div class="ml-auto flex items-center gap-1.5">
-        <button class="btn btn-sm" @click="connect"><Fa :icon="status === 'connected' ? faRotateRight : faPlug" /> {{ status === 'connected' ? 'Reconnect' : 'Connect' }}</button>
-        <button v-if="!standalone" class="btn btn-sm" title="Open in a new window" @click="popout"><Fa :icon="faUpRightFromSquare" /></button>
-        <button class="btn btn-sm" title="Full screen" @click="fullscreen"><Fa :icon="faExpand" /></button>
+  <ConsoleFrame v-model:note="note" kind="vnc" tool="noVNC" :namespace="namespace" :name="name" :status="status" :standalone="standalone" @connect="connect">
+    <template #tools>
+      <DropdownMenu :items="keys" :icon="faKeyboard" title="Keys" :disabled="!isConnected" button-class="btn-sm" />
+      <button class="btn btn-sm" :disabled="!isConnected" title="Type the text on the clipboard into the VM" @click="paste"><Fa :icon="faClipboard" /> Paste</button>
+      <button class="btn btn-sm" @click="toggleScale"><Fa :icon="scale ? faArrowsLeftRight : faCompress" /> {{ scale ? 'Actual size' : 'Fit to window' }}</button>
+    </template>
+    <div ref="screen" class="absolute inset-0 border-2 border-transparent focus-within:border-accent" />
+    <div v-if="!isConnected" class="absolute inset-0 flex items-center justify-center p-4">
+      <div class="max-w-md text-center text-[#e3e7ec]">
+        <div v-if="status === 'connecting'" class="animate-pulse">Connecting to {{ namespace }}/{{ name }}…</div>
+        <template v-else>
+          <div class="mb-3 break-words" role="alert">{{ message }}</div>
+          <button class="btn btn-primary" @click="connect"><Fa :icon="faPlug" /> Connect</button>
+        </template>
       </div>
     </div>
-    <div class="relative min-h-0 flex-1">
-      <div ref="screen" class="absolute inset-0" />
-      <div v-if="status !== 'connected'" class="absolute inset-0 flex items-center justify-center">
-        <div class="text-center text-fg-muted">
-          <div v-if="status === 'connecting'" class="animate-pulse">Connecting to {{ namespace }}/{{ name }}…</div>
-          <template v-else>
-            <div class="mb-3">{{ message }}</div>
-            <button class="btn btn-primary" @click="connect"><Fa :icon="faPlug" /> Connect</button>
-          </template>
-        </div>
-      </div>
-    </div>
-  </div>
+  </ConsoleFrame>
 </template>
