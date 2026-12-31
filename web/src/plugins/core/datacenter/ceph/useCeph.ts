@@ -32,7 +32,7 @@ export interface CephStatus {
   fetchedAt?: string
   health?: { status: string; checks: Array<{ name: string; severity: string }> }
   mons?: Array<{ name: string; host?: string; address?: string; version?: string; inQuorum: boolean }>
-  osds?: Array<{ id: string; host?: string; deviceClass?: string; up: boolean; in: boolean; applyLatencyMs?: number; commitLatencyMs?: number }>
+  osds?: Array<{ id: string; host?: string | null; deviceClass?: string | null; up: boolean; in: boolean; applyLatencyMs?: number | null; commitLatencyMs?: number | null }>
   capacity?: { totalBytes?: number; usedBytes?: number }
   pools?: Array<{ id: string; name: string; type?: string; storedBytes?: number; maxAvailBytes?: number; percentUsed?: number; objects?: number; pgs?: number }>
   pgs?: { total: number; states: Record<string, number> }
@@ -44,13 +44,14 @@ export interface CephStatus {
 
 export interface CephOsd {
   id: number
-  host: string
+  /** `null`, like its weights, for an OSD that is not in the CRUSH map. */
+  host: string | null
   up: boolean
   in: boolean
   state: string[]
-  deviceClass: string
-  crushWeight: number
-  reweight: number
+  deviceClass: string | null
+  crushWeight: number | null
+  reweight: number | null
   primaryAffinity: number
   usedBytes: number
   totalBytes: number
@@ -160,6 +161,8 @@ export const CHECKS: Record<string, CheckHelp> = {
   OSD_NEARFULL: { title: 'An OSD is nearly full', meaning: 'At the full ratio Ceph stops accepting writes.', fix: 'Add capacity, delete data, or reweight the full OSD down.', urgency: 'now' },
   OSD_FULL: { title: 'An OSD is full', meaning: 'Writes to the pools on it are blocked.', fix: 'Add capacity or free space at once.', urgency: 'now' },
   POOL_NEARFULL: { title: 'A pool is nearly full', meaning: 'Writes stop when it fills.', fix: 'Add capacity or free space.', urgency: 'now' },
+  POOL_FULL: { title: 'A pool is full', meaning: 'Writes to it are blocked.', fix: 'Add capacity, free space, or raise the pool’s quota.', urgency: 'now' },
+  OBJECT_UNFOUND: { title: 'Some data has no copy Ceph can find', meaning: 'The newest copies of some objects are on OSDs that are away.', fix: 'Bring back the OSDs that were up last. `ceph health detail` lists the objects.', urgency: 'now' },
   MON_DOWN: { title: 'A monitor is out of quorum', meaning: 'The cluster keeps working while a majority of monitors agree.', fix: 'Bring that monitor’s machine back.', urgency: 'soon' },
   MON_DISK_LOW: { title: 'A monitor’s disk is filling up', meaning: 'At the critical ratio the monitor stops.', fix: 'Free space on that machine’s root filesystem.', urgency: 'soon' },
   MON_CLOCK_SKEW: { title: 'Monitor clocks disagree', meaning: 'Skew can cost quorum.', fix: 'Check NTP on the monitor machines.', urgency: 'soon' },
@@ -255,37 +258,55 @@ export interface Headline {
   detail: string
 }
 
+/** Only 100% when nothing at all is missing: 99.96% is not. */
+export function shareInPlace(missing: number, all: number): string {
+  return `${(Math.floor(Math.max(0, 1 - missing / all) * 1000 + 1e-9) / 10).toFixed(1)}%`
+}
+
+/** An OSD that answers, but takes long enough for guests to notice. */
+export const isSlow = (o: { up: boolean; commitLatencyMs?: number | null }) => o.up && (o.commitLatencyMs ?? 0) >= SLOW_MS
+
 /**
- * One sentence on whether data is safe and available — what someone opening
- * the panel wants first — built from the checks and the figures, not just the
- * HEALTH_ string (HEALTH_ERR here can be nothing worse than an old key type).
+ * One sentence on whether data is safe and available, which is what someone
+ * opening the panel wants first. Built from the checks and the figures, not
+ * just the HEALTH_ string (HEALTH_ERR here can be nothing worse than an old
+ * key type).
  */
 export const headline = computed<Headline>(() => {
   const s = state.status
-  if (!s?.health) return { level: 'unknown', title: 'Ceph’s state is not known', detail: s?.error ?? 'No figures from the cluster yet.' }
+  if (!s?.health) return { level: 'unknown', title: 'Ceph’s state is not known', detail: s?.error ? 'No manager answered with figures.' : 'No figures from the cluster yet.' }
   const names = new Set(s.health.checks.map((c) => c.name))
   const degraded = s.objects?.degraded ?? 0
   const copies = s.objects?.copies ?? 0
-  const pct = copies ? (degraded / copies) * 100 : 0
+  const unfound = s.objects?.unfound ?? 0
   const down = (s.osds ?? []).filter((o) => !o.up)
+  const slow = (s.osds ?? []).filter(isSlow)
   const parts: string[] = []
   if (down.length) {
     const hosts = [...new Set(down.map((o) => o.host).filter(Boolean))]
     parts.push(`${down.length} OSD${down.length > 1 ? 's are' : ' is'} down${hosts.length ? ` (on ${hosts.join(', ')})` : ''}`)
   }
-  if (degraded) parts.push(`${pct.toFixed(1)}% of data copies are missing`)
-  const slow = (s.osds ?? []).filter((o) => o.up && (o.commitLatencyMs ?? 0) >= SLOW_MS)
+  if (degraded) {
+    const share = copies ? (degraded / copies) * 100 : null
+    parts.push(share === null ? `${count(degraded)} data copies are missing` : `${share < 0.1 ? 'under 0.1' : share.toFixed(1)}% of data copies are missing`)
+  }
   if (slow.length) parts.push(`${slow.map((o) => `osd.${o.id}`).join(', ')} ${slow.length > 1 ? 'are' : 'is'} slow`)
+  const say = (first: string) => [first, parts.length ? `${parts.join('; ')}.` : ''].filter(Boolean).join(' ')
 
-  if (names.has('PG_AVAILABILITY')) {
-    return { level: 'bad', title: 'Some data is unavailable', detail: `Disks on the affected placement groups will hang. ${parts.join('; ')}.` }
+  if (names.has('PG_AVAILABILITY')) return { level: 'bad', title: 'Some data is unavailable', detail: say('Disks on the affected placement groups hang until they recover.') }
+  if (names.has('OSD_FULL')) return { level: 'bad', title: 'Writes are blocked: an OSD is full', detail: say(CHECKS.OSD_FULL.fix) }
+  if (names.has('POOL_FULL')) return { level: 'bad', title: 'Writes are blocked: a pool is full', detail: say(CHECKS.POOL_FULL.fix) }
+  if (unfound || names.has('OBJECT_UNFOUND')) return { level: 'bad', title: 'Some data cannot be found', detail: say(CHECKS.OBJECT_UNFOUND.meaning) }
+  if (names.has('PG_DAMAGED') || names.has('OSD_SCRUB_ERRORS')) return { level: 'bad', title: 'Some copies of data are damaged', detail: say('Scrubbing found copies that do not agree.') }
+  // An OSD that is down and out has had its data copied elsewhere.
+  if (degraded || names.has('PG_DEGRADED') || down.some((o) => o.in)) {
+    return { level: 'warn', title: 'Data is available, with reduced redundancy', detail: say(parts.length ? '' : CHECKS.PG_DEGRADED.meaning) }
   }
-  if (names.has('OSD_FULL')) return { level: 'bad', title: 'Writes are blocked: an OSD is full', detail: parts.join('; ') }
-  if (parts.length || names.has('PG_DEGRADED')) {
-    return { level: 'warn', title: 'Data is available, with reduced redundancy', detail: `${parts.join('; ')}.` }
+  const others = s.health.checks.filter((c) => checkHelp(c.name).urgency !== 'housekeeping' && !(down.length && /^OSD_(HOST_)?DOWN$/.test(c.name)))
+  if (others.length || parts.length) {
+    parts.push(...others.map((c) => checkHelp(c.name).title))
+    return { level: 'warn', title: 'Data is safe; some things need attention', detail: say('') }
   }
-  const others = s.health.checks.filter((c) => checkHelp(c.name).urgency !== 'housekeeping')
-  if (others.length) return { level: 'warn', title: 'Data is safe; some things need attention', detail: others.map((c) => checkHelp(c.name).title).join('; ') + '.' }
   if (s.health.checks.length) return { level: 'ok', title: 'Data is safe and available', detail: 'Only housekeeping items are raised.' }
   return { level: 'ok', title: 'Ceph is healthy', detail: 'All data is fully replicated and available.' }
 })

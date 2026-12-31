@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { gateway } from '@/api/gateway'
-import { cephOsds, cephStatus } from '@/test/fixtures/ceph'
-import { ceph, refreshCeph, refreshSoon, useCephPolling } from './useCeph'
+import { cephOsds, cephStatus, degradedStatus, promOsd, unreachable } from '@/test/fixtures/ceph'
+import { ceph, checkHelp, headline, refreshCeph, refreshSoon, shareInPlace, useCephPolling } from './useCeph'
 
 /** The server, answering `ceph.status` one request at a time, when told to. */
 const waiting: Array<{ resolve: (value: unknown) => void; reject: (error: unknown) => void }> = []
@@ -119,5 +119,71 @@ describe('asking Ceph', () => {
     refreshSoon()
     await vi.advanceTimersByTimeAsync(5000)
     expect(waiting).toHaveLength(2)
+  })
+})
+
+describe('the headline', () => {
+  const say = (status: object) => {
+    ceph.status = status as never
+    return headline.value
+  }
+  const checks = (...names: string[]) => ({ health: { status: 'HEALTH_ERR', checks: names.map((name) => ({ name, severity: 'HEALTH_ERR' })) } })
+
+  it('is calm about a healthy cluster, and about housekeeping', () => {
+    expect(say(cephStatus())).toMatchObject({ level: 'ok', title: 'Ceph is healthy' })
+    expect(say(cephStatus(checks('RECENT_CRASH')))).toMatchObject({ level: 'ok', detail: 'Only housekeeping items are raised.' })
+  })
+
+  it('does not guess when nothing is known', () => {
+    ceph.status = null
+    expect(headline.value).toMatchObject({ level: 'unknown', detail: 'No figures from the cluster yet.' })
+    expect(say(unreachable)).toMatchObject({ level: 'unknown', detail: 'No manager answered with figures.' })
+  })
+
+  it('says how many copies are missing and where the OSDs are down', () => {
+    expect(say(degradedStatus())).toEqual({
+      level: 'warn',
+      title: 'Data is available, with reduced redundancy',
+      detail: '2 OSDs are down (on plover); 1.7% of data copies are missing; osd.1 is slow.',
+    })
+  })
+
+  it('never says 0.0% is missing', () => {
+    expect(say(cephStatus({ objects: { degraded: 3, copies: 1_260_000 } })).detail).toBe('under 0.1% of data copies are missing.')
+    expect(say(cephStatus({ objects: { degraded: 3 } })).detail).toBe('3 data copies are missing.')
+    expect(shareInPlace(3, 1_260_000)).toBe('99.9%')
+    expect(shareInPlace(0, 1_260_000)).toBe('100.0%')
+    expect(shareInPlace(9, 3)).toBe('0.0%')
+  })
+
+  it('writes whole sentences when a check has no figures with it', () => {
+    expect(say(cephStatus(checks('PG_AVAILABILITY'))).detail).toBe('Disks on the affected placement groups hang until they recover.')
+    expect(say(cephStatus(checks('PG_DEGRADED'))).detail).toBe(checkHelp('PG_DEGRADED').meaning)
+    expect(say(cephStatus(checks('OSD_FULL')))).toMatchObject({ level: 'bad', detail: checkHelp('OSD_FULL').fix })
+    expect(say(cephStatus(checks('POOL_FULL')))).toMatchObject({ level: 'bad', title: 'Writes are blocked: a pool is full' })
+  })
+
+  it('does not call damaged or lost data safe', () => {
+    expect(say(cephStatus(checks('PG_DAMAGED')))).toMatchObject({ level: 'bad', title: 'Some copies of data are damaged' })
+    expect(say(cephStatus(checks('OSD_SCRUB_ERRORS'))).level).toBe('bad')
+    expect(say(cephStatus(checks('OBJECT_UNFOUND')))).toMatchObject({ level: 'bad', title: 'Some data cannot be found' })
+    expect(say(cephStatus({ objects: { unfound: 2 } })).level).toBe('bad')
+  })
+
+  it('does not call a slow disk, or a disk taken out, a loss of redundancy', () => {
+    expect(say(cephStatus({ osds: [promOsd(0, { commitLatencyMs: 80 }), promOsd(1, { commitLatencyMs: 90 })] }))).toEqual({ level: 'warn', title: 'Data is safe; some things need attention', detail: 'osd.0, osd.1 are slow.' })
+    expect(say(cephStatus({ osds: [promOsd(0, { up: false, in: false, host: null })], ...checks('OSD_DOWN', 'MON_DOWN') }))).toMatchObject({
+      title: 'Data is safe; some things need attention',
+      detail: '1 OSD is down; A monitor is out of quorum.',
+    })
+  })
+
+  it('counts an OSD that just went down as reduced redundancy', () => {
+    expect(say(cephStatus({ osds: [promOsd(0, { up: false })] })).title).toBe('Data is available, with reduced redundancy')
+    expect(say({ ...checks('MON_DOWN') }).level).toBe('warn')
+  })
+
+  it('has something to say about a check it does not know', () => {
+    expect(checkHelp('NEW_CHECK')).toMatchObject({ title: 'NEW_CHECK', urgency: 'soon' })
   })
 })
