@@ -63,7 +63,7 @@ test('add a blank disk as a DataVolume template', { timeout: 180_000 }, () => ca
   const { page } = gui
   await openHardware()
   await page.getByRole('button', { name: 'Add' }).first().click()
-  await page.getByRole('button', { name: 'Hard Disk' }).click()
+  await page.getByRole('button', { name: 'Hard Disk', exact: true }).click()
   const dialog = gui.dialog()
   await field(dialog, 'Size').fill('1Gi')
   await field(dialog, 'Storage class').selectOption('ceph-rbd')
@@ -92,7 +92,7 @@ test('remove and add network devices', { timeout: 180_000 }, () => capture(gui, 
   await waitFor('no interfaces', async () => ((await vmSpec(gw, ns.name, NAME))?.domain?.devices?.interfaces ?? []).length === 0)
 
   await page.getByRole('button', { name: 'Add' }).first().click()
-  await page.getByRole('button', { name: 'Network Device' }).click()
+  await page.getByRole('button', { name: 'Network Device', exact: true }).click()
   const dialog = gui.dialog()
   await field(dialog, 'Model').selectOption('e1000e')
   await submitDialog(dialog)
@@ -140,6 +140,7 @@ test('a CPU edit on the running VM asks for a restart, and Restart now applies i
   const banner = page.getByText('Pending changes')
   await banner.waitFor({ timeout: 90_000 })
   await page.getByRole('button', { name: 'Restart now' }).click()
+  await gui.confirm()
 
   const restarted = await waitVmi(gw, ns.name, NAME, (v) => v.metadata.uid !== original.metadata.uid && v.status?.phase === 'Running', 'the restarted instance')
   assert.equal(restarted.spec.domain.cpu.cores, 1)
