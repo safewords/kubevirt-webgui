@@ -45,7 +45,7 @@ const canCreate = computed(() => can({ verb: 'create', group: 'rbac.authorizatio
 const mayRemove = (verb: string) => can({ verb, group: 'rbac.authorization.k8s.io', resource: 'rolebindings', namespace: props.ctx.name }) === true
 
 /** The subjects of a binding that keep the role when this one is removed. */
-const others = ({ binding }: Row) => (binding.subjects as Subject[]).slice(1)
+const others = ({ binding, subject }: Row) => (binding.subjects as Subject[]).filter((s) => s.kind !== subject.kind || who(s) !== who(subject))
 const canRemove = (_row: Row) => mayRemove('delete')
 
 async function remove(row: Row) {
@@ -62,7 +62,7 @@ async function remove(row: Row) {
   })
   if (!ok) return
   const ref = { apiVersion: 'rbac.authorization.k8s.io/v1', resource: 'rolebindings', namespace: props.ctx.name, name: b.metadata.name }
-  if (keep.length) await run('Remove permission', () => k8s.patch(ref, { metadata: { resourceVersion: b.metadata.resourceVersion }, subjects: (b.subjects as Subject[]).filter((s) => s.kind !== row.subject.kind || who(s) !== who(row.subject)) }))
+  if (keep.length) await run('Remove permission', () => k8s.patch(ref, { metadata: { resourceVersion: b.metadata.resourceVersion }, subjects: keep }))
   else await run('Remove permission', () => k8s.delete(ref))
 }
 

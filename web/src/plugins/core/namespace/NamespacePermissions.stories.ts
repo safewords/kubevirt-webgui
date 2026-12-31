@@ -51,6 +51,20 @@ export const Remove: Story = {
   },
 }
 
+/** Named twice in one binding: both go, and nobody else keeps anything. */
+export const NamedTwice: Story = {
+  parameters: { app: { objects: () => [...usualObjects(), roleBinding('twice', 'view', [serviceAccount('ci'), serviceAccount('ci', NAMESPACE)])] } },
+  async play({ canvas }) {
+    await canvas.findAllByText('ci@virtual-machines')
+    const [first] = canvas.getAllByRole('button', { name: 'Remove' })
+    await waitFor(() => expect(first).toBeEnabled())
+    await userEvent.click(first)
+    await expect((await question()).getByText(/^Delete the binding twice/)).toBeVisible()
+    await userEvent.click((await question()).getByRole('button', { name: 'Remove' }))
+    await waitFor(() => expect(theCluster().list(BINDINGS)).toEqual([]))
+  },
+}
+
 export const YourAccess: Story = {
   async play({ canvas }) {
     await userEvent.click(await canvas.findByRole('button', { name: 'Show' }))
