@@ -1,4 +1,4 @@
-/** Which Services expose a VM. */
+/** Which Services expose a VM, and where they are reached. */
 import type { KObject } from '@/api/types'
 
 /** The label virt-launcher pods carry with their VM's name. */
@@ -10,8 +10,16 @@ export function exposedVm(service: KObject): string | null {
   return selector[VM_NAME_LABEL] ?? selector['kubevirt.io/vm'] ?? null
 }
 
+interface Port {
+  port: number
+  targetPort?: number | string
+  protocol?: string
+  nodePort?: number
+}
+const portsOf = (service: KObject): Port[] => service.spec?.ports ?? []
+
 export function servicePorts(service: KObject): string {
-  return ((service.spec?.ports ?? []) as any[])
+  return portsOf(service)
     .map((p) => `${p.port}${p.targetPort !== undefined && String(p.targetPort) !== String(p.port) ? `→${p.targetPort}` : ''}/${p.protocol ?? 'TCP'}${p.nodePort ? ` (node ${p.nodePort})` : ''}`)
     .join(', ')
 }
@@ -21,4 +29,24 @@ export function externalAddresses(service: KObject): string[] {
   for (const ingress of service.status?.loadBalancer?.ingress ?? []) out.push(ingress.ip ?? ingress.hostname)
   for (const ip of service.spec?.externalIPs ?? []) out.push(ip)
   return out.filter(Boolean)
+}
+
+/** The address to reach node ports at: a public one where a node has it. Every node answers, so one is enough. */
+export function nodeAddress(nodes: KObject[]): string | undefined {
+  const [node] = nodes
+  const addresses: Array<{ type: string; address: string }> = node?.status?.addresses ?? []
+  return (addresses.find((a) => a.type === 'ExternalIP') ?? addresses.find((a) => a.type === 'InternalIP'))?.address
+}
+
+const at = (host: string, port: number) => `${host}:${port}`
+
+/** Everything a Service answers at, to copy. */
+export function endpoints(service: KObject, node: string | undefined): string[] {
+  const { name, namespace } = service.metadata
+  const all = portsOf(service).flatMap((p) => [
+    ...externalAddresses(service).map((address) => at(address, p.port)),
+    ...(p.nodePort && node ? [at(node, p.nodePort)] : []),
+    at(`${name}.${namespace}.svc`, p.port),
+  ])
+  return all
 }

@@ -92,7 +92,7 @@ export function isMac(text: string): boolean {
 
 /** Split "10.1.0.0/24, 10.2.0.0/24" (commas, spaces, newlines). */
 export function splitRanges(text: string): string[] {
-  return text.split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean)
+  return text.split(/[\s,;]+/).filter(Boolean)
 }
 
 export function problems(e: NatEntry): string[] {

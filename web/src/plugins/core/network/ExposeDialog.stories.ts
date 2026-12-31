@@ -1,0 +1,103 @@
+import type { Meta, StoryObj } from '@storybook/vue3-vite'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { NAMESPACE } from '@/test/fixtures/objects'
+import { calls, fail, theCluster } from '@/test/gateway'
+import { closed, dialog } from '@/test/story'
+import ExposeDialog from './ExposeDialog.vue'
+
+const meta = {
+  title: 'Network/ExposeDialog',
+  component: ExposeDialog as never,
+  render: dialog(ExposeDialog),
+  args: { namespace: NAMESPACE, vm: 'web-1' },
+} satisfies Meta
+export default meta
+type Story = StoryObj
+
+const SERVICES = { apiVersion: 'v1', resource: 'services', namespace: NAMESPACE }
+const open = async () => within(await screen.findByRole('dialog', { name: /^Expose / }))
+const port = (form: any, n: number) => within(form.getByRole('group', { name: `Port ${n}` }))
+const create = (form: any) => form.getByRole('button', { name: 'Create service' })
+const set = async (field: HTMLElement, text: string) => {
+  await userEvent.clear(field)
+  if (text) await userEvent.type(field, text)
+}
+const made = async () => {
+  await waitFor(() => expect(closed).toHaveBeenCalledWith(true))
+  return theCluster().list(SERVICES)[0]
+}
+
+/** SSH from inside the cluster: what it is when it opens. */
+export const Default: Story = {
+  async play() {
+    const form = await open()
+    await expect(form.getByLabelText('Service name')).toHaveValue('web-1-ssh')
+    await userEvent.click(create(form))
+    await expect(await made()).toMatchObject({
+      metadata: { name: 'web-1-ssh', labels: { 'kubevirt-webgui/exposes': 'web-1' } },
+      spec: { type: 'ClusterIP', selector: { 'vm.kubevirt.io/name': 'web-1' }, ports: [{ name: 'ssh', port: 22, targetPort: 22, protocol: 'TCP' }] },
+    })
+  },
+}
+
+export const OnItsOwnAddress: Story = {
+  async play() {
+    const form = await open()
+    await userEvent.selectOptions(form.getByLabelText('Type'), 'LoadBalancer')
+    await userEvent.type(form.getByLabelText('Requested address (optional, MetalLB)'), '198.51.100.7')
+    await userEvent.click(form.getByRole('button', { name: 'SSH' }))
+    await expect(form.queryByRole('group', { name: 'Port 2' })).toBeNull()
+    await userEvent.click(form.getByRole('button', { name: 'HTTP' }))
+    await set(port(form, 2).getByLabelText('Guest port'), '8080')
+    await set(port(form, 2).getByLabelText('Node port'), '30080')
+    await userEvent.selectOptions(port(form, 1).getByLabelText('Protocol'), 'UDP')
+    await userEvent.click(create(form))
+    const { metadata, spec } = await made()
+    await expect(metadata.annotations).toEqual({ 'metallb.universe.tf/loadBalancerIPs': '198.51.100.7' })
+    await expect(spec!.ports).toEqual([{ name: 'ssh', port: 22, targetPort: 22, protocol: 'UDP' }, { name: 'http', port: 80, targetPort: 8080, protocol: 'TCP', nodePort: 30080 }])
+  },
+}
+
+export const Problems: Story = {
+  async play() {
+    const form = await open()
+    await set(form.getByLabelText('Service name'), 'Web 1')
+    await expect(form.getByText(/the name takes lowercase letters/)).toBeVisible()
+    await set(form.getByLabelText('Service name'), 'web')
+    await set(port(form, 1).getByLabelText('Name'), 'S S H')
+    await expect(form.getByText(/the port name “S S H” takes/)).toBeVisible()
+    await set(port(form, 1).getByLabelText('Name'), 'http')
+    await userEvent.click(form.getByRole('button', { name: 'HTTP' }))
+    await expect(form.getByText('port names must be unique')).toBeVisible()
+    await userEvent.click(form.getByRole('button', { name: 'Remove port 2' }))
+    await set(port(form, 1).getByLabelText('Port'), '70000')
+    await expect(form.getByText('ports must be whole numbers from 1 to 65535')).toBeVisible()
+    await userEvent.click(form.getByRole('button', { name: 'Remove port 1' }))
+    await expect(form.getByText('add at least one port')).toBeVisible()
+    await expect(create(form)).toBeDisabled()
+  },
+}
+
+export const Refused: Story = {
+  parameters: { app: { gateway: { 'resource.create': fail(409, 'AlreadyExists', 'services "web-1-ssh" already exists') } } },
+  async play() {
+    const form = await open()
+    await userEvent.click(create(form))
+    await expect(await form.findByText(/already exists/)).toBeVisible()
+    await userEvent.click(form.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(closed).toHaveBeenCalledWith(undefined))
+    await userEvent.click(screen.getByRole('button', { name: 'Open the dialog' }))
+    await userEvent.click((await open()).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(2))
+    await expect(calls('resource.create')).toHaveLength(1)
+  },
+}
+
+export const Phone: Story = {
+  globals: { viewport: { value: 'phone320' } },
+  async play() {
+    const form = await open()
+    await userEvent.selectOptions(form.getByLabelText('Type'), 'NodePort')
+    await userEvent.click(form.getByRole('button', { name: 'RDP' }))
+  },
+}
