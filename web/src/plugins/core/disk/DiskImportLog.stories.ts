@@ -63,6 +63,7 @@ export const Following: Story = {
     await expect(button('Following')).toBeVisible()
   },
 }
+const settled = () => new Promise((resolve) => setTimeout(resolve, 100))
 const waiting: Record<string, { resolve: (v: unknown) => void; reject: (e: unknown) => void }> = {}
 /** A slow answer for one pod is never shown as another's. */
 export const SlowAnswers: Story = {
@@ -75,16 +76,20 @@ export const SlowAnswers: Story = {
     waiting['cdi-upload-arriving'].resolve('the upload server')
     await expect(await screen.findByText('the upload server')).toBeVisible()
     waiting['importer-arriving'].resolve('the importer')
+    await settled()
+    await expect(screen.getByText('the upload server')).toBeVisible()
+    // Not the last pod's text either, while this one's is on its way.
     await userEvent.selectOptions(pod, 'importer-arriving')
     await expect(screen.getByText('No output yet.')).toBeVisible()
     await waitFor(() => expect(calls('resource.logs')).toHaveLength(3))
     const slow = waiting['importer-arriving']
     await userEvent.selectOptions(pod, 'cdi-upload-arriving')
-    slow.reject({ status: 500, code: 'InternalError', message: 'about the other pod' })
     await waitFor(() => expect(calls('resource.logs')).toHaveLength(4))
+    slow.reject({ status: 500, code: 'InternalError', message: 'about the other pod' })
+    await settled()
+    await expect(screen.queryByText('about the other pod')).toBeNull()
     waiting['cdi-upload-arriving'].resolve('the upload server again')
     await expect(await screen.findByText('the upload server again')).toBeVisible()
-    await expect(screen.queryByText('about the other pod')).toBeNull()
   },
 }
 /** The names CDI gives its pods: by the claim, by its uid, or by who owns them. */
