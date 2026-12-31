@@ -118,3 +118,11 @@ export const CannotRead: Story = {
 }
 
 export const Phone: Story = { globals: { viewport: { value: 'phone320' } } }
+
+/** Before the server has said what this person may list, nothing is known to be missing. */
+export const PermissionsUnknown: Story = {
+  parameters: { app: { gateway: { 'access.review': never } } },
+  async play({ canvas }) {
+    await expect(await canvas.findAllByText('Loading…')).toHaveLength(2)
+  },
+}

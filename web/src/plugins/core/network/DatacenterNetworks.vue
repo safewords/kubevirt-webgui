@@ -30,7 +30,7 @@ function reach(group: string, resource: string, version: () => string | null) {
     },
     () => (allowed.value ? null : inv.reachableNamespaces),
   )
-  return { ...found, loading: computed(() => !found.synced.value) }
+  return { ...found, loading: computed(() => allowed.value === undefined || !found.synced.value) }
 }
 
 const NADS = 'network-attachment-definitions'
