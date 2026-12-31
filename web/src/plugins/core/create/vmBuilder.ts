@@ -133,8 +133,16 @@ export interface BuiltVm {
   extraObjects: KObject[]
 }
 
+/**
+ * Text as a quoted YAML string. JSON's quoting is YAML's, but for characters
+ * YAML refuses or takes for a line break.
+ */
+function quoted(text: string): string {
+  return JSON.stringify(text).replace(/[\x7f-\x9f\u2028\u2029\ufeff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
+}
+
 function yamlList(values: string[]): string[] {
-  return values.map((v) => `  - ${JSON.stringify(v)}`)
+  return values.map((v) => `  - ${quoted(v)}`)
 }
 
 export function cloudInitUserData(m: VmModel): string {
@@ -142,11 +150,11 @@ export function cloudInitUserData(m: VmModel): string {
   const lines = ['#cloud-config']
   if (m.ciHostname) {
     const { hostname, fqdn } = hostnameKeys(m.ciHostname)
-    lines.push(`hostname: ${JSON.stringify(hostname)}`, `fqdn: ${JSON.stringify(fqdn)}`)
+    lines.push(`hostname: ${quoted(hostname)}`, `fqdn: ${quoted(fqdn)}`)
   }
-  if (m.ciUser) lines.push(`user: ${JSON.stringify(m.ciUser)}`)
+  if (m.ciUser) lines.push(`user: ${quoted(m.ciUser)}`)
   if (m.ciPassword) {
-    lines.push(`password: ${JSON.stringify(m.ciPassword)}`)
+    lines.push(`password: ${quoted(m.ciPassword)}`)
     lines.push('chpasswd:', '  expire: false')
     lines.push('ssh_pwauth: true')
   }
@@ -165,11 +173,8 @@ function diskSource(m: VmModel): DiskSource | null {
       return { type: 'http', url: m.url }
     case 'clone':
       return m.clone ? { type: m.clone.kind === 'datasource' ? 'datasource' : 'pvc', namespace: m.clone.namespace, name: m.clone.name } : null
-    case 'iso':
-    case 'blank':
-      return { type: 'blank' }
     default:
-      return null
+      return { type: 'blank' }
   }
 }
 
@@ -188,7 +193,7 @@ export function buildVm(m: VmModel): BuiltVm {
   let bootOrder = 1
 
   const template = (name: string, spec: Record<string, any>) => ({ metadata: { name }, spec })
-  const diskEntry = (name: string, d: DiskModel, extra: Record<string, any> = {}) => {
+  const diskEntry = (name: string, d: DiskModel, extra: Record<string, any>) => {
     const entry: Record<string, any> = { name, disk: { bus: d.bus }, ...extra }
     if (d.cache) entry.cache = d.cache
     return entry
@@ -210,7 +215,7 @@ export function buildVm(m: VmModel): BuiltVm {
   }
 
   // Network boot (PXE) tries the NIC before the empty disk.
-  const nicBootOrder = m.source === 'blank' && m.network !== 'none' ? bootOrder++ : undefined
+  const nicBootOrder = m.source === 'blank' && (m.network !== 'none' || m.networkAttachment) ? bootOrder++ : undefined
 
   m.disks.forEach((d, index) => {
     const root = index === 0 && m.source !== 'container'
@@ -236,7 +241,9 @@ export function buildVm(m: VmModel): BuiltVm {
     networks.push({ name: 'default', pod: {} })
   }
   if (m.networkAttachment) {
-    interfaces.push({ name: 'secondary', bridge: {}, model: m.nicModel })
+    const iface: Record<string, any> = { name: 'secondary', bridge: {}, model: m.nicModel }
+    if (nicBootOrder !== undefined && !interfaces.length) iface.bootOrder = nicBootOrder
+    interfaces.push(iface)
     networks.push({ name: 'secondary', multus: { networkName: m.networkAttachment } })
   }
 

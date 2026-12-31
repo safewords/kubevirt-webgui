@@ -8,13 +8,13 @@
  * receiving an upload — so the browser never handles the image bytes except
  * when it is the source.
  */
-import { computed, ref, watch, type Ref } from 'vue'
+import { computed, onScopeDispose, ref, watch, type Ref } from 'vue'
 import type { KObject } from '@/api/types'
 import { useWatch, useMultiWatch } from '@/stores/watch'
 import { useCluster } from '@/stores/cluster'
 import { can } from '@/stores/access'
 import { useInventory } from '@/plugins/core/inventory'
-import { gateway } from '@/api/gateway'
+import { errorMessage, gateway } from '@/api/gateway'
 import { quantity } from '@/util/format'
 
 export const IMAGE_TYPE_LABEL = 'kubevirt-webgui/image-type'
@@ -119,19 +119,26 @@ export function useImageProbe(url: Ref<string>) {
   const failure = ref<string | null>(null)
   let timer: ReturnType<typeof setTimeout> | undefined
   let latest = 0
-  watch(url, (value) => {
+  // An answer still on its way is for the address before, or for a closed form.
+  const forget = () => {
     clearTimeout(timer)
+    latest++
+    probing.value = false
+  }
+  onScopeDispose(forget)
+  watch(url, (value) => {
+    forget()
     probe.value = null
     failure.value = null
     if (!/^https?:\/\/\S+$/.test(value.trim())) return
     timer = setTimeout(async () => {
-      const ticket = ++latest
+      const ticket = latest
       probing.value = true
       try {
         const answer = await gateway.call<ImageProbe>('datavolume.probe', { url: value.trim() }, { timeout: 30_000 })
         if (ticket === latest) probe.value = answer
       } catch (e) {
-        if (ticket === latest) failure.value = (e as { message?: string }).message ?? String(e)
+        if (ticket === latest) failure.value = errorMessage(e)
       } finally {
         if (ticket === latest) probing.value = false
       }
@@ -144,6 +151,15 @@ export function pvcGib(pvc: KObject | null | undefined): number {
   const q = quantity(pvc?.status?.capacity?.storage ?? pvc?.spec?.resources?.requests?.storage ?? 0)
   return q ? Math.max(1, Math.ceil(q / GIB)) : 0
 }
+
+/** The disk a golden image needs, or 0 when it points at something without a claim here. */
+export function dataSourceGib(source: KObject | undefined): number {
+  const pvc = source?.spec?.source?.pvc
+  return pvcGib(useInventory().pvcs.find((p) => p.metadata.name === pvc?.name && p.metadata.namespace === (pvc?.namespace ?? source?.metadata.namespace)))
+}
+
+/** An archive with a disk in it, which CDI does not open. */
+export const isArchive = (file: string) => /\.ova(\.(xz|gz))?$/i.test(file.split(/[?#]/)[0])
 
 // --- DataVolumes ----------------------------------------------------------------------
 
@@ -215,7 +231,7 @@ export function dataVolume(o: DataVolumeOptions): KObject {
 /** CDI wants `docker://` on registry URLs. */
 export function registryUrl(image: string): string {
   const trimmed = image.trim()
-  return /^[a-z]+:\/\//.test(trimmed) ? trimmed : `docker://${trimmed}`
+  return /^[a-z][a-z0-9+.-]*:\/\//.test(trimmed) ? trimmed : `docker://${trimmed}`
 }
 
 /** A best guess at an image's format from its URL, for the hint beside it. */
@@ -223,25 +239,30 @@ export function formatHint(url: string): string | null {
   const clean = url.split(/[?#]/)[0].toLowerCase()
   const compressed = clean.endsWith('.xz') ? ' (xz-compressed)' : clean.endsWith('.gz') ? ' (gzip-compressed)' : ''
   const base = clean.replace(/\.(xz|gz)$/, '')
-  if (base.endsWith('.iso')) return `ISO image${compressed} — attach it as a CD/DVD drive`
-  if (base.endsWith('.vmdk')) return `VMware VMDK${compressed} — CDI converts it to raw with qemu-img`
+  if (base.endsWith('.iso')) return `ISO image${compressed}: attach it as a CD/DVD drive`
+  if (base.endsWith('.vmdk')) return `VMware VMDK${compressed}, converted by CDI`
   if (base.endsWith('.qcow2') || base.endsWith('.img')) return `QEMU image${compressed}`
-  if (base.endsWith('.vhd') || base.endsWith('.vhdx')) return `Hyper-V ${base.endsWith('.vhdx') ? 'VHDX' : 'VHD'}${compressed} — converted by CDI`
+  if (base.endsWith('.vhd') || base.endsWith('.vhdx')) return `Hyper-V ${base.endsWith('.vhdx') ? 'VHDX' : 'VHD'}${compressed}, converted by CDI`
   if (base.endsWith('.raw')) return `raw disk${compressed}`
-  if (base.endsWith('.ova')) return 'OVA archives are not imported directly: extract the VMDK and import that'
+  if (base.endsWith('.ova')) return 'An OVA is an archive. Extract the VMDK from it and import that.'
   return compressed ? `compressed image${compressed}` : null
 }
 
 /** The file name from a URL, as a DNS-safe object name. */
 export function nameFromUrl(url: string): string {
-  const last = url.split(/[?#]/)[0].split('/').filter(Boolean).pop() ?? ''
+  let last = url.split(/[?#]/)[0].split('/').filter(Boolean).pop() ?? ''
+  try {
+    last = decodeURIComponent(last)
+  } catch {
+    /* a lone % is part of the name */
+  }
   return last
     .replace(/\.(xz|gz)$/i, '')
     .replace(/\.(iso|qcow2|img|raw|vmdk|vhdx?|ova)$/i, '')
     .toLowerCase()
-    .replace(/[^a-z0-9-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
     .slice(0, 50)
+    .replace(/^-+|-+$/g, '')
 }
 
 // --- the image library --------------------------------------------------------------
@@ -256,35 +277,33 @@ export function useScoped(group: string, resource: string) {
   })
 }
 
+/** CDI objects of one kind, wherever the user can see them. */
+export function useCdi(resource: string, labelSelector?: string) {
+  const cluster = useCluster()
+  const scope = useScoped('cdi.kubevirt.io', resource)
+  const version = computed(() => cluster.versionFor('cdi.kubevirt.io', resource))
+  const watched = useMultiWatch(
+    () => (version.value && scope.value !== undefined ? { apiVersion: version.value, resource, labelSelector } : null),
+    () => scope.value ?? null,
+  )
+  // While it is not known what may be listed, nothing is watched and nothing is known.
+  const synced = computed(() => !version.value || (scope.value !== undefined && watched.synced.value))
+  return { ...watched, synced }
+}
+
 /** Images in the library: labelled DataVolumes, anywhere the user can see. */
 export function useImages() {
-  const cluster = useCluster()
-  const scope = useScoped('cdi.kubevirt.io', 'datavolumes')
-  const dvs = useMultiWatch(
-    () => {
-      const version = cluster.versionFor('cdi.kubevirt.io', 'datavolumes')
-      return version && scope.value !== undefined ? { apiVersion: version, resource: 'datavolumes', labelSelector: IMAGE_TYPE_LABEL } : null
-    },
-    () => (scope.value === undefined ? [] : scope.value),
-  )
+  const dvs = useCdi('datavolumes', IMAGE_TYPE_LABEL)
   const images = computed(() => [...dvs.items.value].sort((a, b) => a.metadata.name.localeCompare(b.metadata.name)))
   const isos = computed(() => images.value.filter((d) => d.metadata.labels?.[IMAGE_TYPE_LABEL] === 'iso'))
   const disks = computed(() => images.value.filter((d) => d.metadata.labels?.[IMAGE_TYPE_LABEL] !== 'iso'))
-  return { images, isos, disks, synced: dvs.synced, error: dvs.error }
+  return { images, isos, disks, synced: dvs.synced, error: dvs.error, retry: dvs.retry }
 }
 
 /** CDI DataSources — golden images a VM can clone from. */
 export function useDataSources() {
-  const cluster = useCluster()
-  const scope = useScoped('cdi.kubevirt.io', 'datasources')
-  const sources = useMultiWatch(
-    () => {
-      const version = cluster.versionFor('cdi.kubevirt.io', 'datasources')
-      return version && scope.value !== undefined ? { apiVersion: version, resource: 'datasources' } : null
-    },
-    () => (scope.value === undefined ? [] : scope.value),
-  )
-  return { sources: sources.items, synced: sources.synced }
+  const { items, ...rest } = useCdi('datasources')
+  return { sources: items, ...rest }
 }
 
 /** The claim size behind a DataVolume, from its PVC (or its request). */

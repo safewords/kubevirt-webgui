@@ -46,6 +46,9 @@ export async function closeDialogs(page) {
     if (!(await dialogs.count())) return
     await page.keyboard.press('Escape')
     await page.waitForTimeout(250)
+    // A form someone began to fill in asks first.
+    const discard = page.getByRole('button', { name: 'Discard', exact: true })
+    if (await discard.count()) await discard.click()
   }
 }
 

@@ -122,7 +122,7 @@ test('import a stopped Proxmox VM through the wizard; it boots from the copied d
   const table = wizard.locator('table')
   const row = table.locator(`tr[data-vmid="${VMID}"]`)
   await row.waitFor({ timeout: 60_000 })
-  const running = table.locator('tr', { hasText: 'running — shut it down' })
+  const running = table.locator('tr', { hasText: 'running; shut it down' })
   console.log(`# ${await table.locator('tbody tr').count()} VMs listed, ${await running.count()} running (not selectable)`)
   await row.click()
 

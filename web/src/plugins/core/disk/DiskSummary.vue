@@ -2,35 +2,29 @@
 import { computed } from 'vue'
 import { faHardDrive, faFileImport } from '@fortawesome/free-solid-svg-icons'
 import type { ObjectContext } from '@/plugins/registry'
-import { useInventory } from '@/plugins/core/inventory'
 import ConditionsTable from '@/components/common/ConditionsTable.vue'
 import Gauge from '@/components/ui/Gauge.vue'
 import WorkerTrouble from './WorkerTrouble.vue'
-import { bytes, quantity, dateTime } from '@/util/format'
+import { bytes, dateTime } from '@/util/format'
 import { routeTo } from '@/util/nav'
+import { sizeOf, vmsUsing } from './helpers'
 
 const props = defineProps<{ ctx: ObjectContext }>()
-const inv = useInventory()
 const pvc = computed(() => props.ctx.object)
 const dv = computed(() => props.ctx.related.dataVolume)
 
 const source = computed(() => {
   const s = dv.value?.spec?.source ?? {}
-  const key = Object.keys(s)[0]
-  if (!key) return dv.value?.spec?.sourceRef ? `DataSource ${dv.value.spec.sourceRef.namespace ?? ''}/${dv.value.spec.sourceRef.name}` : null
-  const v = s[key] ?? {}
-  return `${key}${v.url ? `: ${v.url}` : v.name ? `: ${v.namespace ?? ''}/${v.name}` : ''}`
+  const [key, v] = Object.entries<any>(s).find(([, value]) => value) ?? []
+  if (!key) return dv.value?.spec?.sourceRef ? `DataSource ${dv.value.spec.sourceRef.namespace ?? props.ctx.namespace}/${dv.value.spec.sourceRef.name}` : null
+  return `${key}${v.url ? `: ${v.url}` : v.name ? `: ${v.namespace ?? props.ctx.namespace}/${v.name}` : ''}`
 })
 const progress = computed(() => {
   const p = dv.value?.status?.progress
   if (!p || p === 'N/A') return null
   return parseFloat(p) / 100
 })
-const usedBy = computed(() =>
-  inv.vms.filter((vm) =>
-    (vm.spec?.template?.spec?.volumes ?? []).some((v: any) => v.dataVolume?.name === props.ctx.name || v.persistentVolumeClaim?.claimName === props.ctx.name) && vm.metadata.namespace === props.ctx.namespace,
-  ),
-)
+const usedBy = computed(() => vmsUsing(props.ctx.namespace, props.ctx.name))
 </script>
 
 <template>
@@ -42,7 +36,7 @@ const usedBy = computed(() =>
         <dt>Status</dt>
         <dd :class="pvc?.status?.phase === 'Bound' ? 'text-ok' : 'text-warn'">{{ pvc?.status?.phase ?? '—' }}</dd>
         <dt>Size</dt>
-        <dd>{{ bytes(quantity(pvc?.status?.capacity?.storage ?? pvc?.spec?.resources?.requests?.storage)) }}</dd>
+        <dd>{{ bytes(sizeOf(pvc)) }}</dd>
         <dt>Storage class</dt>
         <dd>{{ pvc?.spec?.storageClassName ?? 'default' }}</dd>
         <dt>Volume mode</dt>
@@ -77,7 +71,7 @@ const usedBy = computed(() =>
       </div>
     </div>
     <div class="xl:col-span-2">
-      <h3 class="panel-title mb-2">Conditions</h3>
+      <h2 class="panel-title mb-2">Conditions</h2>
       <ConditionsTable :conditions="dv?.status?.conditions ?? pvc?.status?.conditions" />
     </div>
   </div>

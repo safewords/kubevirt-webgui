@@ -11,8 +11,9 @@ import { nodeReady } from '@/util/kubevirt'
 const HOST_MODEL = 'host-model-cpu.node.kubevirt.io/'
 const MODEL = 'cpu-model.node.kubevirt.io/'
 
+/** For a node KubeVirt can use, which has labels saying so. */
 function labelled(node: KObject, prefix: string): string[] {
-  return Object.entries(node.metadata.labels ?? {})
+  return Object.entries(node.metadata.labels!)
     .filter(([key, value]) => key.startsWith(prefix) && value === 'true')
     .map(([key]) => key.slice(prefix.length))
 }
@@ -34,7 +35,7 @@ export function useCpuModels() {
   const inv = useInventory()
   const nodes = computed(() => inv.nodes.filter((n) => nodeReady(n) && n.metadata.labels?.['kubevirt.io/schedulable'] === 'true'))
 
-  /** Host CPU model per node, e.g. { 'pve-thin-5': 'EPYC-Rome' }. */
+  /** Host CPU model per node, e.g. { heron: 'EPYC-Rome' }. */
   const hostModels = computed(() => Object.fromEntries(nodes.value.map((n) => [n.metadata.name, labelled(n, HOST_MODEL)[0] ?? 'unknown'])))
   const mixed = computed(() => new Set(Object.values(hostModels.value)).size > 1)
 
