@@ -79,7 +79,7 @@ const problems = computed(() => {
   const names = new Set<string>()
   for (const p of ports) {
     if (!isPort(p.port) || !isPort(p.targetPort)) list.push('ports must be whole numbers from 1 to 65535')
-    if (p.nodePort && !(p.nodePort >= 30000 && p.nodePort <= 32767)) list.push('node ports are usually 30000–32767')
+    if (type.value !== 'ClusterIP' && p.nodePort && !(p.nodePort >= 30000 && p.nodePort <= 32767)) list.push('node ports are usually 30000–32767')
     if (p.name && !isDnsLabel(p.name)) list.push(`the port name “${p.name}” takes lowercase letters, digits and dashes`)
     if (names.has(p.name)) list.push('port names must be unique')
     names.add(p.name)

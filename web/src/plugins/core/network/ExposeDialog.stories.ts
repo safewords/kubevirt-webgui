@@ -78,6 +78,20 @@ export const Problems: Story = {
   },
 }
 
+/** A node port typed before turning back to ClusterIP is not used, so it is in nobody's way. */
+export const NodePortLeftBehind: Story = {
+  async play() {
+    const form = await open()
+    await userEvent.selectOptions(form.getByLabelText('Type'), 'NodePort')
+    await set(port(form, 1).getByLabelText('Node port'), '70000')
+    await waitFor(() => expect(create(form)).toBeDisabled())
+    await userEvent.selectOptions(form.getByLabelText('Type'), 'ClusterIP')
+    await waitFor(() => expect(create(form)).toBeEnabled())
+    await userEvent.click(create(form))
+    await expect((await made()).spec!.ports).toEqual([{ name: 'ssh', port: 22, targetPort: 22, protocol: 'TCP' }])
+  },
+}
+
 export const Refused: Story = {
   parameters: { app: { gateway: { 'resource.create': fail(409, 'AlreadyExists', 'services "web-1-ssh" already exists') } } },
   async play() {
