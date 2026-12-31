@@ -143,6 +143,24 @@ export const ClosedByTheBrowser: Story = {
 /** An editor or a console: most of the window. */
 export const Large: Story = { args: { large: true, body: 'Room for an editor.', fields: [] } }
 
+/** The whole title is there to read, and long text scrolls by keyboard. */
+export const LongTitleAndText: Story = {
+  args: {
+    title: `Access key ${'a-very-long-machine-name-'.repeat(5)}`,
+    body: 'What this key may do, in more words than fit on one screen. '.repeat(120),
+    fields: [],
+  },
+  async play() {
+    const user = await realUser()
+    const text = document.querySelector('[data-modal-body]')!
+    await waitFor(() => expect(text).toHaveAttribute('tabindex', '0'))
+    await user.keyboard('{Shift>}{Tab}{/Shift}')
+    await waitFor(() => expect(text).toHaveFocus())
+    await user.keyboard('{End}')
+    await waitFor(() => expect(text.scrollTop).toBeGreaterThan(0))
+  },
+}
+
 export const Phone: Story = { globals: { viewport: { value: 'phone320' } } }
 
 /** Escape closes the dialog on top, and only that one; each gives the focus back to what opened it. */

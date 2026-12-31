@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, useId } from 'vue'
+import { onBeforeUnmount, onMounted, onUpdated, ref, useId } from 'vue'
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import { faXmark } from '@fortawesome/free-solid-svg-icons'
 import { modalClosed, modalOpened } from '@/services/dialogs'
@@ -33,6 +33,21 @@ onMounted(() => {
     first?.focus()
   }
 })
+// Text that is longer than the card and has nothing in it to focus is still
+// scrolled by keyboard.
+const body = ref<HTMLElement | null>(null)
+const scrolls = ref(false)
+function measure() {
+  const el = body.value!
+  scrolls.value = el.scrollHeight > el.clientHeight && !el.querySelector(`:is(${FIELD}), button, a[href], [tabindex]`)
+}
+onMounted(() => {
+  measure()
+  window.addEventListener('resize', measure)
+})
+onUpdated(measure)
+onBeforeUnmount(() => window.removeEventListener('resize', measure))
+
 // Closing, not only removing: that is what gives focus back to the opener.
 onBeforeUnmount(() => {
   modalClosed(host.value!)
@@ -78,15 +93,15 @@ function onNativeClose() {
     @mousedown.self="onBeside"
   >
     <div class="card flex max-h-[92dvh] flex-col shadow-2xl shadow-black/40" :style="large ? { width: 'min(1200px, 96vw)', height: '86dvh' } : { width: `min(${width}, 100%)` }">
-      <header class="flex h-10 shrink-0 items-center gap-2 border-b border-line px-3">
+      <header class="flex min-h-10 shrink-0 items-center gap-2 border-b border-line px-3 py-1.5">
         <Fa v-if="icon" :icon="icon" class="text-accent" />
-        <h2 :id="titleId" class="flex-1 truncate text-[13px] font-semibold" :title="title">{{ title }}</h2>
+        <h2 :id="titleId" class="min-w-0 flex-1 text-[13px] font-semibold break-words">{{ title }}</h2>
         <slot name="header-extra" />
         <button v-if="closable" type="button" class="btn btn-ghost btn-sm" aria-label="Close" @click="emit('close')">
           <Fa :icon="faXmark" />
         </button>
       </header>
-      <div data-modal-body class="min-h-0 flex-1 overflow-auto" :class="large ? '' : 'p-4'">
+      <div ref="body" data-modal-body :tabindex="scrolls ? 0 : undefined" class="min-h-0 flex-1 overflow-auto" :class="large ? '' : 'p-4'">
         <slot />
       </div>
       <footer v-if="$slots.footer" class="flex shrink-0 flex-wrap items-center justify-end gap-2 rounded-b-lg border-t border-line bg-surface-2 px-3 py-2">
