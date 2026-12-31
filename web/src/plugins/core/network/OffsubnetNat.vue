@@ -8,6 +8,7 @@ import { computed, reactive, ref, useId, watch } from 'vue'
 import { faFloppyDisk, faRotate, faTrash, faVial } from '@fortawesome/free-solid-svg-icons'
 import type { ObjectContext } from '@/plugins/registry'
 import Notice from '@/components/ui/Notice.vue'
+import { errorMessage } from '@/api/gateway'
 import { k8s } from '@/api/k8s'
 import { can } from '@/stores/access'
 import { ask, confirm, run, toast } from '@/services/dialogs'
@@ -162,7 +163,7 @@ async function look(name: string): Promise<string> {
   return now > before ? `Working: ${now - before} new connection(s) from the client ranges were translated.` : 'No new connections from the client ranges since the last test (counters refresh about once a minute).'
 }
 async function test(name: string) {
-  testResult.value[name] = await look(name)
+  testResult.value[name] = await look(name).catch((e) => `Could not ask: ${errorMessage(e)}`)
 }
 </script>
 

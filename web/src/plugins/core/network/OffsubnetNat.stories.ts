@@ -105,6 +105,16 @@ export const TestFindsSomethingElse: Story = {
   },
 }
 
+/** The machine stopped in the meantime. */
+export const TestFails: Story = {
+  parameters: { app: { objects: objects(natSetting, natStatus([applied()])), gateway: { 'resource.get': fail(404, 'NotFound', 'virtualmachineinstances "scada" not found') } } },
+  async play({ canvas }) {
+    await on(canvas)
+    await userEvent.click(button(canvas, 'Test'))
+    await expect(await canvas.findByText('Could not ask: virtualmachineinstances "scada" not found')).toBeVisible()
+  },
+}
+
 /** Taking it away says what stops working, and for whom. */
 export const Remove: Story = {
   parameters: { app: { objects: objects(natSetting, natStatus([applied()])) } },
