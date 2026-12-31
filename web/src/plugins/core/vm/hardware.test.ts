@@ -41,3 +41,11 @@ it('takes whole processors, as many as the machine can have', async () => {
   expect([problem(dialog, 'sockets', 1), problem(dialog, 'cores', 256), problem(dialog, 'threads', 8)]).toEqual([null, null, null])
   expect([problem(dialog, 'sockets', 65), problem(dialog, 'cores', 1.5), problem(dialog, 'threads', '')]).toEqual(['Use a whole number, from 1 to 64', 'Use a whole number, from 1 to 256', 'Use a whole number, from 1 to 8'])
 })
+
+it('does not quietly overcommit a VM whose size was only a request', async () => {
+  await machine({ domain: { memory: null, resources: { requests: { memory: '4Gi' } } } })
+  expect((await opened(() => hardware.editMemory(ctx))).current()).toMatchObject({ guest: '4Gi', request: '' })
+  await save(() => hardware.editMemory(ctx), { guest: '8Gi' })
+  expect(spec().domain).toMatchObject({ memory: { guest: '8Gi' }, resources: { requests: {} } })
+  expect(spec().domain.resources.requests).toEqual({})
+})

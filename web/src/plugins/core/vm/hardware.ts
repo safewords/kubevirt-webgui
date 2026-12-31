@@ -194,7 +194,8 @@ export async function editMemory(ctx: ObjectContext) {
       const { memory, resources } = domainOf(ctx)
       return {
         guest: memory?.guest ?? resources?.requests?.memory ?? '2Gi',
-        request: resources?.requests?.memory ?? '',
+        // Without a guest size the request is the size: nothing is held back.
+        request: memory?.guest ? (resources?.requests?.memory ?? '') : '',
         hugepages: memory?.hugepages?.pageSize ?? '',
         overhead: !!resources?.overcommitGuestOverhead,
       }
