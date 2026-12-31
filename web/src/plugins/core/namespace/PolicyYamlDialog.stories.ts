@@ -29,4 +29,29 @@ export const Default: Story = {
   },
 }
 
+/** Each change gives the policy a new version, and an edit has to start from the newest. */
+export const ChangedMeanwhile: Story = {
+  async play() {
+    const form = await open()
+    await form.findByText(/192.0.2.128\/25/)
+    const { resourceVersion } = theCluster().change(WEB, { metadata: { labels: { team: 'somebody-else' } } }).metadata
+    await expect(await form.findByText(/somebody-else/)).toBeInTheDocument()
+    await userEvent.click(form.getByRole('button', { name: 'Edit' }))
+    await userEvent.click(form.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(calls('resource.replace')).toMatchObject([{ body: { metadata: { resourceVersion } } }]))
+    await form.findByRole('button', { name: 'Edit' })
+  },
+}
+
+export const DeletedWhileOpen: Story = {
+  async play() {
+    const form = await open()
+    await form.findByRole('button', { name: 'Edit' })
+    theCluster().delete(WEB)
+    await expect(await form.findByText(/This policy has been deleted/)).toBeVisible()
+    await expect(form.queryByRole('button', { name: 'Edit' })).toBeNull()
+    await expect(form.getByText(/192.0.2.128\/25/)).toBeVisible()
+  },
+}
+
 export const Phone: Story = { globals: { viewport: { value: 'phone320' } } }
