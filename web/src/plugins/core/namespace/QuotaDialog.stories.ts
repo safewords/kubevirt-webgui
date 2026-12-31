@@ -57,6 +57,19 @@ export const Edit: Story = {
   },
 }
 
+/** Somebody else raised the CPU limit while the dialog was open. */
+export const ChangedElsewhere: Story = {
+  args: { quota: team() },
+  async play() {
+    const form = await open()
+    theCluster().change(TEAM, { spec: { hard: { 'requests.cpu': '32' } } })
+    await fill(form, { 'Memory requests': '96Gi' })
+    await userEvent.click(form.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(closed).toHaveBeenCalledWith(true))
+    await expect(theCluster().get(TEAM).spec!.hard).toMatchObject({ 'requests.cpu': '32', 'requests.memory': '96Gi' })
+  },
+}
+
 /** Machines are counted whole, and a quota that limits nothing is not made. */
 export const WholeNumbers: Story = {
   async play() {

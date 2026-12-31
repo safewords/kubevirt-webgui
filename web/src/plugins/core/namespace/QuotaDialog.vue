@@ -52,8 +52,8 @@ async function save() {
     const values: Record<string, string | null> = {}
     for (const f of FIELDS) {
       const v = hard[f.key].trim()
-      if (v) values[f.key] = v
-      else if (before[f.key]) values[f.key] = null
+      // What was not touched here may have been changed elsewhere in the meantime.
+      if (v !== before[f.key]) values[f.key] = v || null
     }
     const ref = { apiVersion: 'v1', resource: 'resourcequotas', namespace: props.namespace }
     if (editing.value) {
