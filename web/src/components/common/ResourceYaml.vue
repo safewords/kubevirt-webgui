@@ -56,7 +56,6 @@ function parse(): KObject {
 
 async function validate() {
   error.value = null
-  validated.value = false
   busy.value = true
   try {
     const body = parse()
@@ -74,10 +73,11 @@ async function save() {
   busy.value = true
   try {
     const body = parse()
-    await k8s.replace({ ...target.value!, name: body.metadata.name }, body)
+    const saved = await k8s.replace({ ...target.value!, name: body.metadata.name }, body)
     toast('success', 'Saved', `${body.kind ?? 'Object'} ${body.metadata.name} updated`)
     editing.value = false
-    validated.value = false
+    // The watch may have been faster than this answer. If not, it is still at the version edited.
+    text.value = render(props.object?.metadata.resourceVersion === body.metadata.resourceVersion ? saved : props.object)
   } catch (e) {
     error.value = errorMessage(e)
   } finally {
@@ -88,7 +88,6 @@ async function save() {
 function reset() {
   editing.value = false
   error.value = null
-  validated.value = false
   text.value = render(props.object)
 }
 
