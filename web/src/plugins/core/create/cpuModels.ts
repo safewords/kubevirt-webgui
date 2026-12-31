@@ -34,7 +34,7 @@ export function useCpuModels() {
   const inv = useInventory()
   const nodes = computed(() => inv.nodes.filter((n) => nodeReady(n) && n.metadata.labels?.['kubevirt.io/schedulable'] === 'true'))
 
-  /** Host CPU model per node, e.g. { 'pve-thin-5': 'EPYC-Rome' }. */
+  /** Host CPU model per node, e.g. { heron: 'EPYC-Rome' }. */
   const hostModels = computed(() => Object.fromEntries(nodes.value.map((n) => [n.metadata.name, labelled(n, HOST_MODEL)[0] ?? 'unknown'])))
   const mixed = computed(() => new Set(Object.values(hostModels.value)).size > 1)
 
