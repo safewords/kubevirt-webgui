@@ -64,7 +64,7 @@ export async function headerMenu(page, menu, item) {
 
 /** A header action button (primary group) by its title. */
 export function headerAction(page, title) {
-  return page.locator('section > div').first().getByRole('button', { name: title, exact: true })
+  return page.locator('main > div').first().getByRole('button', { name: title, exact: true })
 }
 
 /** Wait for a toast with `title` (and return its text). */
