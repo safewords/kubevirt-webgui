@@ -125,6 +125,33 @@ export const PodLabelsLeftEmpty: Story = {
   },
 }
 
+export const Ranges: Story = {
+  async play() {
+    const form = await open()
+    await userEvent.selectOptions(form.getByLabelText('Source 1: kind'), 'IP / CIDR')
+    const wrong: Array<[string, string, RegExp]> = [
+      ['', '', /“” is not an IP range/],
+      ['999.1.1.1/8', '', /“999.1.1.1\/8” is not an IP range/],
+      ['10.0.0.0/33', '', /“10.0.0.0\/33” is not an IP range/],
+      ['2001:db8::1::/64', '', /is not an IP range/],
+      ['192.0.2.7', '', /192.0.2.7\/32 is this one address/],
+      ['2001:db8::7', '', /2001:db8::7\/128 is this one address/],
+      ['10.0.0.0/8', '10.1.0.0', /10.1.0.0\/32 is this one address/],
+      ['10.0.0.0/8', '10.1.0.0/16, 192.0.2.0/24', /192.0.2.0\/24 is not a part of 10.0.0.0\/8/],
+      ['10.0.0.0/8', '2001:db8::/64', /is not a part of/],
+    ]
+    for (const [range, except, says] of wrong) {
+      await set(form, 'Source 1: IP range', range)
+      await set(form, 'Source 1: except these ranges', except)
+      await waitFor(() => expect(form.getByText(says)).toBeVisible())
+      await expect(add(form)).toBeDisabled()
+    }
+    await set(form, 'Source 1: IP range', '2001:db8::/32')
+    await set(form, 'Source 1: except these ranges', '2001:db8:1::/48')
+    await waitFor(() => expect(add(form)).toBeEnabled())
+  },
+}
+
 /** Beside "Any" the range would mean nothing, and the rule would let everybody in. */
 export const AnyAndOthers: Story = {
   async play() {

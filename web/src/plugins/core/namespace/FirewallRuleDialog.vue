@@ -15,6 +15,7 @@ import ScrollArea from '@/components/ui/ScrollArea.vue'
 import { k8s } from '@/api/k8s'
 import { errorMessage } from '@/api/gateway'
 import { useInventory } from '@/plugins/core/inventory'
+import { parseCidr, parseIp, within } from '@/plugins/core/network/ip'
 import { isDnsLabel, toDnsLabel, randomSuffix } from '@/util/format'
 import { toast } from '@/services/dialogs'
 
@@ -114,8 +115,18 @@ const policy = computed(() => {
 
 const yaml = computed(() => dump(policy.value, { noRefs: true, lineWidth: 120 }))
 
+function rangeProblem(text: string): string | null {
+  if (parseCidr(text)) return null
+  const ip = parseIp(text)
+  return ip ? `${text} needs a prefix length: ${text}/${ip.bits} is this one address` : `“${text}” is not an IP range such as 10.0.0.0/8 or 2001:db8::/32`
+}
 function peerProblem(peer: Peer): string | null {
-  if (peer.kind === 'cidr' && !/^[0-9a-fA-F:.]+\/\d{1,3}$/.test(peer.cidr.trim())) return `“${peer.cidr}” is not a CIDR`
+  if (peer.kind === 'cidr') {
+    const wrong = [peer.cidr.trim(), ...list(peer.except)].map(rangeProblem).find(Boolean)
+    if (wrong) return wrong
+    const outside = list(peer.except).find((e) => !within(parseCidr(e)!, parseCidr(peer.cidr.trim())!))
+    if (outside) return `${outside} is not a part of ${peer.cidr.trim()}, so it cannot be an exception to it`
+  }
   if (peer.kind === 'namespace' && !peer.namespace.trim()) return 'choose a namespace'
   if (peer.kind === 'pods' && !parseLabels(peer.podLabels)) return 'give the pod labels as key=value, separated by commas'
   if (peer.kind === 'vm' && !peer.vm) return 'choose a VM'
