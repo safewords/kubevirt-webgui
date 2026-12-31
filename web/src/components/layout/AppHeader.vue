@@ -11,15 +11,11 @@ import { useUi } from '@/stores/ui'
 import { registry, byOrder } from '@/plugins/registry'
 import DropdownMenu, { type MenuItem } from '@/components/ui/DropdownMenu.vue'
 import GlobalSearch from './GlobalSearch.vue'
-import { resetWatches } from '@/stores/watch'
-import { resetAccess } from '@/stores/access'
-import { useTasks } from '@/stores/tasks'
 
 const session = useSession()
 const cluster = useCluster()
 const ui = useUi()
 const router = useRouter()
-const tasks = useTasks()
 
 // One Create menu: the primary items (Create VM) first, the rest after a divider.
 const createItems = computed(() => registry.createItems.filter((c) => !c.requires || c.requires.every((r) => cluster.has(r))).sort(byOrder))
@@ -42,14 +38,7 @@ const allMenu = computed<MenuItem[]>(() => [
     title: 'Sign out',
     icon: faRightFromBracket,
     divider: true,
-    run: async () => {
-      await session.logout()
-      tasks.stop()
-      resetWatches()
-      resetAccess()
-      // A full reload leaves nothing of this user's state behind.
-      window.location.assign('/login')
-    },
+    run: () => session.logout(),
   },
 ])
 

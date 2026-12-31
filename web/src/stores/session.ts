@@ -1,9 +1,11 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
-import { gateway, type Hello } from '@/api/gateway'
+import { computed, ref, watch } from 'vue'
+import { gateway, type Hello, type RpcError } from '@/api/gateway'
 import type { UserInfo } from '@/api/types'
+import { page } from '@/services/page'
 
 const TICKET_KEY = 'kve.ticket'
+const HOUR = 60 * 60 * 1000
 
 interface StoredTicket {
   ticket: string
@@ -31,6 +33,11 @@ function writeTicket(ticket: StoredTicket | null) {
   }
 }
 
+/** Forget one ticket, not a newer one that another tab stored since. */
+function dropTicket(ticket: string | undefined) {
+  if (readTicket()?.ticket === ticket) writeTicket(null)
+}
+
 /**
  * With `AUTH_REQUIRED` the server serves nothing until a session cookie is set
  * by its own sign-in page. That cookie holds the same ticket the gateway uses,
@@ -50,26 +57,27 @@ const gate = {
       return null
     }
   },
-  async keep(ticket: string) {
-    try {
-      await fetch('/auth/session', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ ticket }),
-      })
-    } catch {
+  kept: Promise.resolve() as Promise<unknown>,
+  keep(ticket: string) {
+    gate.kept = fetch('/auth/session', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ticket }),
+    }).catch(() => {
       /* the cookie runs out on its own; the next page load asks again */
-    }
+    })
   },
-  async leave() {
+  async leave(to: string) {
+    // Not before the last ticket was handed over: that would set the cookie again.
+    await gate.kept
     try {
       await fetch('/auth/logout', { method: 'POST', credentials: 'same-origin' })
     } catch {
       /* a stale cookie is refused anyway once the ticket expires */
     }
     // The gate's own sign-in page, not this app's: nothing loads without it.
-    window.location.assign('/')
+    page.go(to)
   },
 }
 
@@ -83,79 +91,107 @@ export const useSession = defineStore('session', () => {
   const hello = computed<Hello | null>(() => gateway.hello.value)
   const lastError = ref<string | null>(null)
   let memoryTicket: StoredTicket | null = null
-  let renewTimer: ReturnType<typeof setInterval> | null = null
-
-  function remember(ticket: string, expiresAt: number) {
-    memoryTicket = { ticket, expires: expiresAt }
-    writeTicket(memoryTicket)
-    if (gate.up()) void gate.keep(ticket)
-  }
+  let renewTimer: ReturnType<typeof setInterval> | undefined
+  /** Moves on with every sign-in, resume and sign-out. An answer to an older one came too late to count. */
+  let turn = 0
 
   function adopt(result: { user: UserInfo; expires: number; ticket?: string }) {
     user.value = result.user
     expires.value = result.expires
-    if (result.ticket) remember(result.ticket, result.expires)
+    if (result.ticket) {
+      memoryTicket = { ticket: result.ticket, expires: result.expires }
+      writeTicket(memoryTicket)
+      if (gate.up()) gate.keep(result.ticket)
+    }
     status.value = 'authenticated'
     scheduleRenew()
   }
 
+  function forget() {
+    turn++
+    clearInterval(renewTimer)
+    memoryTicket = null
+    user.value = null
+    status.value = 'anonymous'
+  }
+
+  /** Renew well before expiry, which also re-checks the token is still valid. */
   function scheduleRenew() {
-    if (renewTimer) clearInterval(renewTimer)
-    // Renew well before expiry, which also re-checks the token is still valid.
+    clearInterval(renewTimer)
+    const remaining = () => expires.value * 1000 - Date.now()
     renewTimer = setInterval(async () => {
-      if (status.value !== 'authenticated') return
-      const remaining = expires.value * 1000 - Date.now()
-      if (remaining > 60 * 60 * 1000) return
+      if (remaining() > HOUR) return
+      const mine = turn
       try {
-        adopt(await gateway.call('auth.renew'))
+        const result = await gateway.call('auth.renew')
+        if (mine === turn) adopt(result)
       } catch {
         /* leave it to expire; the server will say so */
       }
-    }, 5 * 60 * 1000)
+    }, Math.min(HOUR / 12, Math.max(HOUR / 60, remaining() / 2)))
   }
 
-  /** Called by the gateway after every (re)connection. */
+  /** The session is over although nobody signed out. */
+  function ended(ticket: string | undefined, message: string | null) {
+    const inUse = status.value === 'authenticated'
+    dropTicket(ticket)
+    forget()
+    lastError.value = message
+    // On the first page the router shows the sign-in screen by itself.
+    if (!inUse) return
+    const here = window.location.pathname + window.location.search
+    if (gate.up()) void gate.leave(here)
+    else page.go(`/login?${new URLSearchParams({ expired: '1', next: here })}`)
+  }
+
+  async function signIn(credential: object, options?: { immediate: boolean; timeout: number }) {
+    const mine = ++turn
+    const result = await gateway.call('auth.login', credential, options)
+    if (mine === turn) adopt(result)
+  }
+
+  /**
+   * Called by the gateway after every (re)connection. Throws when the server
+   * gave no answer, so that the gateway connects again.
+   */
   async function resume() {
+    // `immediate`: this runs inside the gateway's onOpen, before queued calls
+    // are flushed. A queued call would wait for itself until it timed out.
+    const options = { immediate: true, timeout: 15000 }
+    const unanswered = (error: RpcError) => error.code === 'Disconnected' || error.code === 'Timeout'
+    const mine = ++turn
+
     const stored = memoryTicket ?? readTicket() ?? (gate.up() ? await gate.ticket() : null)
-    if (!stored && openAccess()) {
-      // Open access: nobody signs in; everyone is the server's identity.
-      // `immediate`: this runs inside the gateway's onOpen, before queued calls
-      // are flushed — a queued call would wait for itself until it timed out.
+    if (stored) {
       try {
-        adopt(await gateway.call('auth.login', { method: 'server' }, { immediate: true, timeout: 15000 }))
-      } catch (e: any) {
-        lastError.value = e?.message ?? String(e)
-        status.value = 'anonymous'
+        const result = await gateway.call('auth.resume', { ticket: stored.ticket }, options)
+        if (mine !== turn) return
+        memoryTicket = stored
+        return adopt(result)
+      } catch (e) {
+        if (mine !== turn) return
+        if (unanswered(e as RpcError)) throw e
       }
-      return
     }
-    if (!stored) {
-      if (status.value !== 'anonymous') status.value = 'anonymous'
-      return
-    }
+    if (!openAccess()) return ended(stored?.ticket, null)
+
+    // Open access: nobody signs in; everyone is the server's identity.
     try {
-      const result = await gateway.call('auth.resume', { ticket: stored.ticket }, { immediate: true, timeout: 15000 })
-      memoryTicket = stored
-      adopt(result)
-    } catch (e: any) {
-      if (e?.code === 'Disconnected' || e?.code === 'Timeout') return
-      memoryTicket = null
-      writeTicket(null)
-      user.value = null
-      status.value = 'anonymous'
+      await signIn({ method: 'server' }, options)
+    } catch (e) {
+      if (unanswered(e as RpcError)) throw e
+      ended(stored?.ticket, (e as RpcError).message)
     }
   }
 
   async function login(token: string) {
     lastError.value = null
-    const result = await gateway.call('auth.login', { token })
-    adopt(result)
+    await signIn({ token })
   }
 
   async function loginAsServer() {
     lastError.value = null
-    const result = await gateway.call('auth.login', { method: 'server' })
-    adopt(result)
+    await signIn({ method: 'server' })
   }
 
   async function logout() {
@@ -165,26 +201,27 @@ export const useSession = defineStore('session', () => {
       /* signing out locally is what matters */
     }
     gateway.closeAllSubscriptions()
-    memoryTicket = null
+    forget()
     writeTicket(null)
-    user.value = null
-    status.value = 'anonymous'
-    if (renewTimer) clearInterval(renewTimer)
-    if (gate.up()) await gate.leave()
+    if (gate.up()) await gate.leave('/')
+    else page.go('/login')
   }
 
   function expired() {
+    if (status.value !== 'authenticated') return
+    if (!openAccess()) return ended(memoryTicket?.ticket, 'Your session has expired. Please sign in again.')
+    // There is nobody to ask. The connection is made again because signing in
+    // ends the subscriptions of the old session without a word.
+    dropTicket(memoryTicket?.ticket)
     memoryTicket = null
-    writeTicket(null)
-    if (openAccess()) {
-      void resume() // just sign in again: there is nobody to ask
-      return
-    }
-    user.value = null
-    lastError.value = 'Your session has expired. Please sign in again.'
-    status.value = 'anonymous'
-    if (gate.up()) void gate.leave()
+    gateway.reconnect()
   }
+
+  // The gate refuses a connection without a session, so the server cannot say
+  // that it has expired.
+  watch(gateway.state, (state) => {
+    if (state === 'closed' && gate.up() && expires.value * 1000 <= Date.now()) expired()
+  })
 
   const displayName = computed(() => {
     const name = user.value?.username ?? ''

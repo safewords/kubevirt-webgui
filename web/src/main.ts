@@ -23,13 +23,8 @@ app.use(pinia)
 app.component('Fa', FontAwesomeIcon)
 
 const session = useSession()
-gateway.onOpen = async () => {
-  await session.resume()
-}
-gateway.onSessionExpired = () => {
-  session.expired()
-  router.push({ name: 'login', query: { next: router.currentRoute.value.fullPath } })
-}
+gateway.onOpen = () => session.resume()
+gateway.onSessionExpired = () => session.expired()
 
 registerConfirmComponent(ConfirmDialog)
 registerPromptComponent(PromptDialog)
