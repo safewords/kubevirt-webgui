@@ -67,17 +67,17 @@ node '<node>'`, with the state badge beside it.
 What the VM is, what it is doing, and a picture of its screen.
 
 The left card lists **Status**, **Node** (a link to the node screen),
-**Uptime** (since the VMI's `Ready` condition last flipped), **Operating
+**Uptime** (since the instance started running; a pause does not reset it), **Operating
 system**, **Guest agent**, **IP addresses**, **Run strategy**, **Instance
 type**, **Live migratable**, **Created** and **Tags**. **Live migratable** is
-KubeVirt's own `LiveMigratable` condition: when it is false the reason is shown
-next to it and the full message is the tooltip. That is the field to read
+KubeVirt's own `LiveMigratable` condition: when it is false the reason and the
+full message are shown with it. That is the field to read
 before planning a node drain.
 
 The thumbnail is a real screenshot of the guest's display, taken through
 `vm.screenshot` (`virtualmachineinstances/vnc/screenshot`, with
 `moveCursor=false` so looking does not move the guest's pointer) every 15
-seconds while the VM is running or paused. Clicking it opens the
+seconds while the VM is running, paused or migrating. Clicking it opens the
 [Console](#console) panel. A VM with no graphics device shows *No display*.
 
 The right card holds two gauges and, below them, the configured processors,
@@ -88,8 +88,9 @@ The figures come from the `metrics.vmi` topic, which reads `metrics.k8s.io`
 for the VM's `virt-launcher` pod. That is the pod's usage, not the guest's
 own accounting — hence the labels **Memory (host, incl. overhead)** and **Host
 memory (QEMU)**. Without metrics-server, or without `get pods` in the
-namespace, the gauges stay blank and the charts stay empty; nothing else on the
-screen is affected. metrics-server refreshes about every 15 seconds, and
+namespace, a notice says why there are no figures, with a button to try again;
+nothing else on the screen is affected. A VM that is off and sized by an instance
+type says so instead of showing a size, since the definition does not hold one. metrics-server refreshes about every 15 seconds, and
 repeated samples with the same timestamp are dropped rather than drawn as a
 flat step.
 
@@ -101,7 +102,7 @@ that it has not carried out yet.
 
 Two consoles, switched with the **noVNC** and **Serial (xterm.js)** buttons.
 noVNC is greyed out when the VM has `autoattachGraphicsDevice: false`, and the
-panel then opens on the serial console instead. When the VMI is not `Running`
+panel then opens on the serial console instead; a VM with neither says so. When the VMI is not `Running`
 the panel says so; there is nothing to connect to.
 
 Both go through the gateway's two-step ticket, the same shape as Proxmox's
@@ -125,8 +126,8 @@ The toolbar's **Console** menu — **noVNC** and **xterm.js (serial)** — opens
 the same consoles in a separate window at `/console/{namespace}/{name}`, which
 is useful for keeping a console open while working elsewhere in the GUI.
 
-Both actions are greyed out unless the VM is running and you hold `get` on
-`virtualmachineinstances/vnc` or `/console`.
+Both actions are greyed out unless the VM is running, has that console, and you
+hold `get` on `virtualmachineinstances/vnc` or `/console`.
 
 ## Hardware
 
@@ -136,8 +137,9 @@ CD/DVD Drive, Network Device, TPM State, VirtIO RNG and Watchdog; the last
 three are greyed out once the device exists.
 
 Everything on this panel is a merge patch on the `VirtualMachine`, so it needs
-`patch virtualmachines`. Without it the whole toolbar is disabled and the panel
-says *Read-only: you may not change this VM*.
+`patch virtualmachines`. Without it the panel says *Read-only: you may not change
+this VM*. The exception is **Resize disk**, which changes the claim and needs
+`patch persistentvolumeclaims` instead.
 
 | Row | Shows | Edit | Remove |
 |---|---|---|---|
@@ -163,7 +165,8 @@ running instance but arrived after it started.
 Three notices sit above the table:
 
 - **Pending changes**, when the VM carries KubeVirt's `RestartRequired`
-  condition, with a **Restart now** button. Without it an edit to a running VM
+  condition, with a **Restart now** button that asks first, as the toolbar's
+  **Restart** does. Without it an edit to a running VM
   looks saved and silently does nothing until somebody happens to restart it.
 - An instance-type notice, when the VM uses `spec.instancetype` or
   `spec.preference`. The effective values only exist in the expanded spec, so
@@ -176,7 +179,8 @@ Edits carry the `resourceVersion` the screen was showing, so two people editing
 the same VM get a conflict rather than one silently undoing the other. The
 patch is built from the VM as it is *now*, not as it was when the dialog
 opened, and a conflict in that narrow window is retried twice against the newer
-object.
+object. When somebody else changed the same field while a dialog was open, the
+dialog says what it is now, and saving again replaces it.
 
 **Adding a disk.** A new blank disk becomes a `dataVolumeTemplates` entry named
 `<vm>-<device>`, so it is created with the VM and destroyed with it, the way a
@@ -185,11 +189,13 @@ On a running VM, ticking **Hot-plug into the running VM** takes a different
 route: a standalone DataVolume is created and `vm.volume.add` calls
 `virtualmachineinstances/addvolume`, then writes the volume into the VM
 definition as well, exactly as `virtctl addvolume --persist` does. Hot-plugged
-disks always use the SCSI bus; the bus selector is disabled. More in
+disks always use the SCSI bus; the bus selector is disabled. If the disk is made
+but cannot be attached, **Add** tries the attaching again with the same disk. More in
 [storage](storage.md).
 
 **Removing a disk** asks whether to destroy the claim too — unreferenced disks
-are otherwise kept. A hot-plugged disk on a running VM is detached with
+are otherwise kept, and the question names any other VM that uses the claim. A
+hot-plugged disk on a running VM is detached with
 `vm.volume.remove` (`removevolume`); any other disk is removed from the
 definition and stays attached until the VM restarts, which the confirmation
 says.
@@ -203,7 +209,9 @@ E1000E, E1000, RTL8139), network (pod network or a Multus attachment), binding
 (masquerade, bridge, passt, SR-IOV), MAC address and **Disconnect (link down)**.
 Only one interface may use the pod network, masquerade only works on the pod
 network, and bridge binding on the pod network hands the pod's IP to the guest,
-which prevents live migration. The Multus option is disabled unless the cluster
+which prevents live migration. Removing the last one also sets
+`autoattachPodInterface: false`, without which KubeVirt would give the VM the pod
+network again. The Multus option is disabled unless the cluster
 serves `k8s.cni.cncf.io`. See [networking](networking.md).
 
 ## Cloud-Init
@@ -218,8 +226,8 @@ for it.
 **Settings** covers the fields people actually change: **User**, **Password**,
 **SSH public keys**, **Hostname**, **Upgrade packages on first boot**, and for
 the first interface **IP configuration** — leave as is, DHCP, or static with
-address, gateway and DNS servers. They are merged into the existing user data,
-so anything else in the document survives. Two details worth knowing:
+address, gateway and DNS servers. Saving changes only what was changed here, so
+anything else in the document survives, other interfaces included. Two details worth knowing:
 
 - The password is stored in plain text in the VM definition and is readable by
   anyone who can read the VM. The panel says so under the field.
@@ -234,7 +242,7 @@ so anything else in the document survives. Two details worth knowing:
 **Raw user data & network config** gives two YAML editors. When the user data
 is not plain cloud-config YAML — a shell script, a MIME multipart document —
 the **Settings** button is disabled and the panel says so; raw editing still
-works.
+works. Data that is not text at all (compressed, say) is not shown or changed.
 
 When the user data comes from a Secret (`secretRef` or `userDataSecretRef`) the
 fields and **Save** are disabled, and the notice names the Secret to edit
@@ -298,9 +306,9 @@ Some of these act immediately and some do not, which is the usual surprise:
   the guest sees. Requests below the guest size overcommit the node.
 - Scheduling changes apply the next time the VM starts.
 
-**Affinity** and **Tolerations** are replaced rather than merged: the field is
-nulled first and then written again, so rules you delete actually go away. A
-merge patch alone would keep them.
+**Affinity** and **Tolerations** are replaced rather than merged: the one patch
+that writes the new rules also nulls those you deleted, so they actually go away
+and a refusal leaves the old ones in place.
 
 ## Network
 
@@ -395,12 +403,12 @@ The table lists this VM's `VirtualMachineSnapshot` objects: **Name**,
 | Button | Needs | Greyed out when |
 |---|---|---|
 | **Take snapshot** | `create virtualmachinesnapshots` | no VM definition, or the `Snapshot` gate is off |
-| **Rollback** | `create virtualmachinerestores` | no selection, the snapshot is not ready, or the gate is off |
+| **Rollback** | `create virtualmachinerestores` | no selection, the snapshot is not ready, the VM is not stopped, a rollback is under way, or the gate is off |
 | **Remove** | `delete virtualmachinesnapshots` | no selection |
 
-**Rollback** additionally requires the VM to be stopped. Clicking it on a
-running VM opens a dialog saying so; the server refuses with 409 as well, so
-neither route can restore over a running guest.
+**Rollback** requires the VM to be stopped, and the panel says so while a snapshot
+is selected; the server refuses with 409 as well, so neither route can restore
+over a running guest.
 
 Two notices warn before you try rather than after: KubeVirt's `Snapshot`
 feature gate being off, and the cluster not serving `snapshot.storage.k8s.io`,
@@ -422,31 +430,32 @@ migrations: **Started**, **Phase**, **Source → target**, **Duration**,
 cleans migration objects up after a while, so an empty table does not mean the
 VM has never moved.
 
-**Migrate** is disabled without a running instance or without `create
-virtualmachineinstancemigrations`, and carries the tooltip *KubeVirt reports
-this VM is not live-migratable* when the condition says so. **Cancel** is
-disabled for `Succeeded` and `Failed` migrations and without `delete
-virtualmachineinstancemigrations`.
+**Migrate** is disabled unless the VM is running and not migrating, or without
+`create virtualmachineinstancemigrations`; a line beside it says why, also when
+KubeVirt reports that the VM is not live-migratable. **Stop migrating** stops the
+migration under way and needs `delete virtualmachineinstancemigrations`.
 
 ## Events
 
 Two histories, because the interesting one is usually not the Kubernetes one.
 
 **Task history** is what this GUI did to this VM: start time, end time,
-description, the user who asked, and the outcome. Double-click a row to reopen
-its log. These live in the server's memory, so a restart of the GUI clears them
+description, the user who asked, and the outcome. Click a start time, or
+double-click the row, to reopen its log. These live in the server's memory, so a restart of the GUI clears them
 — the table says *No tasks for this VM in this server's memory* rather than
 implying nothing ever happened. See [tasks](tasks.md).
 
-**Kubernetes events** covers the VM itself and, by name prefix, its
-`virt-launcher-<name>-*` pods and `<name>-*` objects, which is where a failed
+**Kubernetes events** covers the VM itself, its disks and, by name, its
+`virt-launcher-<name>-*` pods and `<name>-*` objects, leaving out what belongs to
+another VM whose name starts the same. That is where a failed
 start, an unschedulable pod or a stuck import actually reports itself.
 
 ## YAML
 
 The raw objects. The toggle switches between **VirtualMachine** and
 **VirtualMachineInstance**; the latter is disabled when the VM is not running
-and is always read-only, since KubeVirt owns it.
+and is always read-only, since KubeVirt owns it. An instance without a VM shows
+only its own document.
 
 The VirtualMachine document is editable: **Edit**, then **Validate (dry run)**
 — a server-side dry run that says *The API server accepts this* — **Save**,
@@ -462,9 +471,9 @@ arrow opens the others.
 
 | Action | What it does | KubeVirt subresource | Offered when |
 |---|---|---|---|
-| **Start** | Starts the VM and follows it until the VMI reports `Running`, for up to 600 s | `virtualmachines/start` | state is `stopped`, `error` or `unknown`, and no unfinished instance exists — or the only one never reached a node, which Start discards (after asking) and replaces with one made from the current settings |
+| **Start** | Starts the VM and follows it until the VMI reports `Running`, for up to 600 s | `virtualmachines/start` | state is `stopped`, `error` or `unknown`, and no unfinished instance exists — or the only one never reached a node, which Start discards (after asking) and replaces with one made from the current settings. Not under run strategy `Always`, where KubeVirt starts it by itself and refuses to be asked |
 | **Shutdown** | Asks the guest to power off (ACPI) and lets it use its grace period; follows it for up to 900 s | `virtualmachines/stop` | `running`, `paused` or `migrating` |
-| **Stop** | Sends `gracePeriod: 0` — like pulling the power cable; unsaved data in the guest is lost | `virtualmachines/stop` | `running`, `paused`, `migrating`, `starting` or `stopping`, or `error`/`unknown` with an unfinished instance (a start stuck unschedulable) |
+| **Stop** | Sends `gracePeriod: 0` — like pulling the power cable; unsaved data in the guest is lost | `virtualmachines/stop` | `running`, `paused`, `migrating`, `starting` or `stopping`, or `error`/`unknown` with an unfinished instance (a start stuck unschedulable); under run strategy `Always` in every state, since stopping is the only way to end a crash loop |
 | **Reboot** | Soft reboot from inside the guest; keeps the same instance | `virtualmachineinstances/softreboot` | `running` |
 | **Restart (new instance)** | Recreates the instance, picking up configuration changes; it may land on another node | `virtualmachines/restart` | `running`, `paused` or `migrating` |
 | **Reset** | Hard reset; the guest restarts without shutting down | `virtualmachineinstances/reset` | `running` |
@@ -489,8 +498,11 @@ KubeVirt does not replace it when the VM's settings change (it only sets
 controller makes the new instance itself under run strategy `Always`, and the
 start request does it otherwise. The **Summary** panel shows the same explanation while
 the instance waits. **Shutdown**, **Stop**,
-**Reboot**, **Restart** and **Reset** ask for confirmation first; **Stop** and
-**Reset** are marked as dangerous.
+**Reboot**, **Restart** and **Reset** ask for confirmation first, naming the VM and
+what happens to its guest; **Stop** and **Reset** are marked as dangerous. A paused
+guest cannot answer a **Shutdown**, which the confirmation says. An instance
+without a VM offers only what acts on the instance: **Reboot**, **Reset**,
+**Pause** and **Resume**.
 
 Each entry is greyed out unless you hold `update` on the subresource above
 (group `subresources.kubevirt.io`); a toolbar button refused this way carries
@@ -580,7 +592,7 @@ a migration finishes, purely to clear that queue.
 
 ### Cancelling
 
-**Cancel** on the [Migrations](#migrations) panel calls `vm.migrate.cancel`,
+**Stop migrating** on the [Migrations](#migrations) panel calls `vm.migrate.cancel`,
 which deletes the `VirtualMachineInstanceMigration` object. The guest stays on
 its source node, which the confirmation names. If a migrate task is following
 that object when it disappears, the task ends with 409 *the migration was
@@ -638,9 +650,10 @@ and suggests stopping it first.
 ## Destroying a VM
 
 **Remove** at the bottom of the **More** menu. The confirmation asks you to
-type the VM's name, and offers **Also destroy its disks (PVCs and
-DataVolumes)**, ticked by default — unreferenced disks are otherwise kept and
-will quietly occupy storage.
+type the VM's name. Disks made with the VM (its `dataVolumeTemplates`) are owned
+by it and always go with it; the confirmation names them. For the other disks it
+offers **Also destroy …**, ticked by default — they are otherwise kept and will
+quietly occupy storage — unless another VM uses one of them, which it names.
 
 `vm.delete` deletes the `VirtualMachine` with `propagationPolicy: Foreground`
 and waits up to 600 s for it to go, so the disks are not removed out from under
@@ -654,13 +667,13 @@ so no disk is orphaned. Failures are logged rather than aborting the rest.
 |---|---|---|
 | The VM screen | `kubevirt.io/v1/virtualmachines` | the KubeVirt extension does not register at all |
 | Any edit (Hardware, Cloud-Init, Options, Tags, Notes) | `patch virtualmachines` | panels are read-only and say so |
-| Summary gauges and charts | metrics-server (`metrics.k8s.io`) and `get pods` | gauges blank, charts empty |
+| Summary gauges and charts | metrics-server (`metrics.k8s.io`) and `get pods` | a notice says why; gauges blank, charts empty |
 | Summary screenshot | `get virtualmachineinstances/vnc/screenshot` | placeholder tile |
 | noVNC console | `get virtualmachineinstances/vnc`, and a graphics device on the VM | button greyed out; the panel opens on serial |
 | Serial console | `get virtualmachineinstances/console` | button greyed out |
-| Hardware values with instance types | `virtualmachines/expand-spec` | the notice shows the error instead of the values |
+| Hardware values with instance types | `virtualmachines/expand-spec` | a notice shows the error and the values are those the VM itself sets |
 | Hot-plugging a disk into a running VM | KubeVirt volume hotplug | the disk goes into the definition and appears after a restart |
-| Resizing a disk | a storage class with volume expansion | the PVC patch is refused |
+| Resizing a disk | `patch persistentvolumeclaims`, and a storage class with volume expansion | the button is greyed out; the PVC patch is refused |
 | Multus networks in the NIC dialog | `k8s.cni.cncf.io` | the option is disabled |
 | Guest Agent panel, soft reboot, consistent snapshots | `qemu-guest-agent` running in the guest | a warning; snapshots are crash-consistent |
 | Snapshots panel, **Take snapshot**, **Rollback** | the `snapshot.kubevirt.io` group and KubeVirt's `Snapshot` gate | the panel is not registered; the action is hidden or refused |
