@@ -17,10 +17,10 @@ const tone = computed(
 </script>
 
 <template>
-  <div class="flex items-start gap-2.5 rounded-md border px-3 py-2.5" :class="tone">
+  <div class="flex items-start gap-2.5 rounded-md border px-3 py-2.5" :class="tone" :role="kind === 'error' ? 'alert' : undefined">
     <Fa :icon="icon" class="mt-0.5" :spin="kind === 'loading'" />
     <div class="min-w-0 flex-1">
-      <div v-if="title" class="font-semibold">{{ title }}</div>
+      <div v-if="title" class="font-semibold break-words">{{ title }}</div>
       <div class="break-words text-fg-muted"><slot /></div>
     </div>
   </div>

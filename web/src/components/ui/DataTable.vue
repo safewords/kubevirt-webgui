@@ -1,5 +1,5 @@
 <script setup lang="ts" generic="T extends Record<string, any>">
-import { computed, getCurrentInstance, ref } from 'vue'
+import { computed, getCurrentInstance, onBeforeUpdate, onUpdated, ref } from 'vue'
 import { faSort, faSortDown, faSortUp, faMagnifyingGlass } from '@fortawesome/free-solid-svg-icons'
 import ScrollArea from './ScrollArea.vue'
 
@@ -36,7 +36,7 @@ const emit = defineEmits<{ select: [row: T]; activate: [row: T] }>()
 
 // Rows do something only where the screen listens. The first cell is then a
 // real button, so a keyboard reaches what a click on the row does.
-const listeners = getCurrentInstance()!.vnode.props ?? {}
+const listeners = getCurrentInstance()!.vnode.props!
 const selectable = 'onSelect' in listeners
 const interactive = selectable || 'onActivate' in listeners
 
@@ -44,7 +44,13 @@ function press(event: MouseEvent, row: T) {
   // A selectable row is selected by the click itself, on its way up.
   if (selectable) return
   event.stopPropagation()
-  emit('activate', row)
+  if (event.detail < 2) emit('activate', row)
+}
+
+/** Two clicks on a button in the row are that button's, and the name has already opened the row. */
+function onDouble(event: MouseEvent, row: T) {
+  const control = (event.target as Element).closest('button, a, input, select, label')
+  if (!control || (selectable && control.classList.contains('row-button'))) emit('activate', row)
 }
 
 const filter = ref('')
@@ -64,15 +70,27 @@ const shown = computed(() => {
     const column = props.columns.find((c) => c.key === sort.value!.key)
     if (column) {
       const dir = sort.value.dir === 'asc' ? 1 : -1
+      const missing = (value: unknown) => value === null || value === undefined || value === ''
       rows = [...rows].sort((a, b) => {
         const av = cellValue(a, column)
         const bv = cellValue(b, column)
+        // What has no value comes last, whichever way.
+        if (missing(av) || missing(bv)) return Number(missing(av)) - Number(missing(bv))
         if (typeof av === 'number' && typeof bv === 'number') return (av - bv) * dir
-        return String(av ?? '').localeCompare(String(bv ?? ''), undefined, { numeric: true }) * dir
+        return String(av).localeCompare(String(bv), undefined, { numeric: true }) * dir
       })
     }
   }
   return rows
+})
+
+// A row that goes away with the focus in it, after "Remove" say, leaves the
+// focus in the table and not at the top of the page.
+const table = ref<HTMLTableElement | null>(null)
+let hadFocus = false
+onBeforeUpdate(() => (hadFocus = table.value!.contains(document.activeElement)))
+onUpdated(() => {
+  if (hadFocus && document.activeElement === document.body) table.value!.parentElement!.focus({ preventScroll: true })
 })
 
 const ariaSort = (column: Column<T>) => (sort.value?.key !== column.key ? undefined : sort.value.dir === 'asc' ? 'ascending' : 'descending')
@@ -94,7 +112,7 @@ function toggleSort(column: Column<T>) {
       </div>
     </div>
     <ScrollArea class="min-h-0" :label="label ?? 'Table'" :style="maxHeight ? { maxHeight } : {}">
-      <table class="table-dense">
+      <table ref="table" class="table-dense">
         <thead>
           <tr>
             <th
@@ -104,7 +122,8 @@ function toggleSort(column: Column<T>) {
               :class="column.align === 'right' ? 'text-right' : column.align === 'center' ? 'text-center' : ''"
               :aria-sort="ariaSort(column)"
             >
-              <template v-if="column.sortable === false">{{ column.label }}</template>
+              <span v-if="!column.label" class="sr-only">Actions</span>
+              <template v-else-if="column.sortable === false">{{ column.label }}</template>
               <button v-else type="button" class="h-full cursor-pointer hover:text-fg" @click="toggleSort(column)">
                 {{ column.label }}
                 <Fa
@@ -122,7 +141,7 @@ function toggleSort(column: Column<T>) {
             :key="rowKey(row)"
             :class="{ selected: selected === rowKey(row), 'cursor-pointer': interactive }"
             @click="emit('select', row)"
-            @dblclick="emit('activate', row)"
+            @dblclick="onDouble($event, row)"
           >
             <td
               v-for="(column, index) in columns"

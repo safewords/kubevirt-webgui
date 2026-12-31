@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
-import { expect, screen, waitFor } from 'storybook/test'
+import { expect, screen, userEvent, waitFor } from 'storybook/test'
 import { closed, dialog } from '@/test/story'
 import { realUser } from '../../../.storybook/kit/user.js'
 import ConfirmDialog from './ConfirmDialog.vue'
@@ -64,5 +64,9 @@ export const TypeTheName: Story = {
 }
 
 export const LongName: Story = {
+  async play() {
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(closed).toHaveBeenCalledWith(undefined))
+  },
   args: { title: `Remove ${'a-very-long-machine-name-'.repeat(4)}`, message: `Remove ${'a-very-long-machine-name-'.repeat(6)}?` },
 }

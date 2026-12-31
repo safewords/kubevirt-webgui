@@ -24,6 +24,35 @@ export const OneLine: Story = {
   },
 }
 
+/** Blank is no name, and Enter that ends a word in an input method does not send it half typed. */
+export const NotYet: Story = {
+  args: { value: '  ' },
+  async play() {
+    const user = await realUser()
+    const name = await screen.findByLabelText('Name')
+    await waitFor(() => expect(name).toHaveFocus())
+    await expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled()
+    await user.keyboard('{Enter}')
+    await user.type(name, 'リレー')
+    name.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true }))
+    await expect(closed).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(closed).toHaveBeenCalledWith(undefined))
+  },
+}
+
+export const Escaped: Story = {
+  args: { value: 'relay' },
+  async play() {
+    const user = await realUser()
+    await waitFor(() => expect(screen.getByLabelText('Name')).toHaveFocus())
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(closed).toHaveBeenCalledWith(undefined))
+  },
+}
+
+export const Phone: Story = { args: { multiline: true }, globals: { viewport: { value: 'phone320' } } }
+
 export const SeveralLines: Story = {
   args: { title: 'Paste into the console', label: 'Text to type', hint: undefined, confirmText: 'Type it', value: 'uname -a', multiline: true },
   async play() {
