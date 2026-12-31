@@ -51,7 +51,12 @@ function nadConfig(nad: KObject): { type: string; detail: string } {
   }
 }
 
-const uses = (vm: KObject, nad: KObject) => (vm.spec?.template?.spec?.networks ?? []).some((net: any) => [nad.metadata.name, `${nad.metadata.namespace}/${nad.metadata.name}`].includes(net.multus?.networkName))
+/** A VM names a network with its namespace, or without for one of its own. */
+const uses = (vm: KObject, nad: KObject) =>
+  (vm.spec?.template?.spec?.networks ?? []).some((net: any) => {
+    const name: string | undefined = net.multus?.networkName
+    return name && (name.includes('/') ? name : `${vm.metadata.namespace}/${name}`) === `${nad.metadata.namespace}/${nad.metadata.name}`
+  })
 
 const nadColumns: Column<KObject>[] = [
   { key: 'name', label: 'Network', value: (n) => n.metadata.name },

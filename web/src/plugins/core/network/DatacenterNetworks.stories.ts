@@ -60,6 +60,27 @@ export const KindsOfNetwork: Story = {
   },
 }
 
+/** A network of the same name in another namespace is another network. */
+export const SameNameTwice: Story = {
+  parameters: {
+    app: {
+      objects: () => [
+        ...usualObjects(),
+        lanBridge(),
+        lanBridge('lab'),
+        bridgedVm('here'),
+        bridgedVm('there', {}, [{ name: 'net0', networkName: 'lab/lan' }]),
+        bridgedVm('elsewhere', { metadata: { namespace: 'lab' } }),
+        bridgedVm('templateless', { spec: { template: { spec: { networks: null } } } }),
+      ],
+    },
+  },
+  async play({ canvas }) {
+    const networks = await table(canvas, 'Secondary networks')
+    await waitFor(() => expect(cells(networks).map((c: string[]) => [c[1], c[5]])).toEqual([[NAMESPACE, '1'], ['lab', '2']]))
+  },
+}
+
 export const WithoutMultus: Story = {
   parameters: { app: { gateway: { 'cluster.discovery': () => discoveryWithout('k8s.cni.cncf.io') } } },
   async play({ canvas }) {
