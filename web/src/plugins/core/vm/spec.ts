@@ -9,6 +9,7 @@
 import type { KObject } from '@/api/types'
 import { k8s } from '@/api/k8s'
 import { quantity, toDnsLabel } from '@/util/format'
+import { templateSpec } from '@/util/kubevirt'
 
 export const VM_API = 'kubevirt.io/v1'
 
@@ -144,3 +145,8 @@ export function validName(value: string): string | null {
 }
 
 export const MAC = /^([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}$/
+
+const devicesOf = (object: KObject | null | undefined) => templateSpec(object).domain?.devices
+/** A VM, or an instance, has both unless it says it does not. */
+export const hasScreen = (object: KObject | null | undefined) => devicesOf(object)?.autoattachGraphicsDevice !== false
+export const hasSerial = (object: KObject | null | undefined) => devicesOf(object)?.autoattachSerialConsole !== false
