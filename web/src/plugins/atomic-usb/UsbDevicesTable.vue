@@ -8,7 +8,7 @@ import DataTable, { type Column } from '@/components/ui/DataTable.vue'
 import { age } from '@/util/format'
 import { routeTo } from '@/util/nav'
 import AttachUsbDialog from './AttachUsbDialog.vue'
-import { canAttachSomewhere, canDetach, deviceLabel, detachClaim, useUsb } from './store'
+import { canAttachSomewhere, canDetach, deviceLabel, detachClaim, holderOf, useUsb } from './store'
 
 const props = withDefaults(defineProps<{ devices: KObject[]; showNode?: boolean; loading?: boolean }>(), { showNode: true })
 const usb = useUsb()
@@ -23,7 +23,7 @@ const columns = computed<Column<KObject>[]>(() => [
   { key: 'identity', label: 'Identity', value: (d) => d.spec?.identity },
   { key: 'phase', label: 'Phase', value: (d) => d.status?.phase ?? '' },
   { key: 'seen', label: 'Last seen', value: (d) => d.status?.lastSeen ?? '' },
-  { key: 'claim', label: 'Attached to', value: (d) => (d.status?.attachedTo ? `${d.status.attachedTo.namespace}/${d.status.attachedTo.vmName}` : '') },
+  { key: 'claim', label: 'Attached to', value: (d) => (d.status?.attachedTo ? holderOf(d.status.attachedTo) : '') },
 ])
 
 
@@ -41,7 +41,7 @@ function detach(device: KObject) {
   const claim = claimFor(device)
   const a = device.status?.attachedTo
   if (claim) detachClaim(claim)
-  else if (a) detachClaim({ metadata: { name: a.claim, namespace: a.namespace, uid: a.claimUid }, spec: { vmName: a.vmName }, status: { deviceName: device.metadata.name } })
+  else if (a) detachClaim({ metadata: { name: a.claim, namespace: a.namespace, uid: a.claimUid }, spec: { vmName: a.vmName, external: { consumer: a.consumer } }, status: { deviceName: device.metadata.name } })
 }
 </script>
 
@@ -64,12 +64,12 @@ function detach(device: KObject) {
     <template #cell-claim="{ row, value }">
       <span class="flex items-center gap-2">
         <RouterLink
-          v-if="row.status?.attachedTo"
+          v-if="row.status?.attachedTo?.vmName"
           class="text-accent hover:underline"
           :to="routeTo({ kind: 'vm', name: row.status.attachedTo.vmName, namespace: row.status.attachedTo.namespace }, 'usb')"
           @click.stop
         >{{ value }}</RouterLink>
-        <span v-else class="text-fg-subtle">—</span>
+        <span v-else class="text-fg-muted">{{ value || '—' }}</span>
         <button v-if="row.status?.attachedTo" type="button" class="btn btn-sm btn-ghost ml-auto text-bad" :disabled="!canDetach(row.status.attachedTo.namespace)" @click.stop="detach(row)"><Fa :icon="faLinkSlash" /> Detach</button>
         <button v-else-if="row.status?.phase === 'Available'" type="button" class="btn btn-sm ml-auto" :disabled="!canAttachSomewhere()" @click.stop="attach(row)"><Fa :icon="faPlug" /> Attach</button>
       </span>

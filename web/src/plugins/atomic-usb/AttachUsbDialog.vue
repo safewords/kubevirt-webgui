@@ -11,7 +11,7 @@ import { gateway, errorMessage } from '@/api/gateway'
 import { useInventory } from '@/plugins/core/inventory'
 import { openTaskLog } from '@/services/dialogs'
 import { isDnsLabel } from '@/util/format'
-import { canAttach, deviceLabel, followable, useUsb } from './store'
+import { canAttach, deviceLabel, followable, holderOf, useUsb } from './store'
 
 const props = defineProps<{ device?: KObject | null; namespace?: string; vm?: string }>()
 const emit = defineEmits<{ close: [result?: boolean] }>()
@@ -33,7 +33,7 @@ const deviceProblem = computed(() => {
   const live = usb.devices.find((d) => d.metadata.name === deviceName.value)
   if (!live) return `${deviceName.value} is no longer in the cluster. Choose another device.`
   const holder = live.status?.attachedTo
-  if (holder) return `This device is now attached to ${holder.namespace}/${holder.vmName}. Choose another device.`
+  if (holder) return `This device is now attached to ${holderOf(holder)}. Choose another device.`
   if (live.status?.phase === 'Unplugged') return 'This device is unplugged. Plug it in, or choose another one.'
   if (live.status?.phase !== 'Available') return 'Its node has stopped reporting this device. Choose another one, or wait for the node.'
   return null

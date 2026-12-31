@@ -33,6 +33,21 @@ export const Default: Story = {
   },
 }
 
+/** A device leased to a program outside the cluster names it, and links to no machine. */
+export const LeasedOutside: Story = {
+  parameters: { app: { objects: () => [...usbReady(), ...leasedOutside()] } },
+  async play({ canvas }) {
+    await canvas.findByText('Card reader (1209:0006)')
+    await waitFor(() => expect(claims(canvas).getByText('usb-relay/front-desk')).toBeVisible())
+    await expect(devices(canvas).getByText('usb-relay/front-desk')).toBeVisible()
+    await expect(canvas.queryByRole('link')).toBeNull()
+    await expect(claims(canvas).getByText('Leased')).toHaveClass('text-ok')
+    await expect(count(canvas, 'Claims waiting')).toHaveTextContent('0')
+    await userEvent.click(claims(canvas).getByRole('button', { name: 'Detach' }))
+    await expect(await screen.findByText(/Detach usb-1209-0006-99aa from usb-relay\/front-desk\?/)).toBeVisible()
+  },
+}
+
 export const NotAllowed: Story = {
   parameters: { app: { denied: ['create usbdeviceclaims', 'delete usbdeviceclaims'] } },
   async play({ canvas }) {

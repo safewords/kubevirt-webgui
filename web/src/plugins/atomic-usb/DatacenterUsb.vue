@@ -15,6 +15,9 @@ import { canAttachSomewhere, canDetach, detachClaim, useUsb } from './store'
 defineProps<{ ctx: ObjectContext }>()
 const usb = useUsb()
 
+/** Leased is as far as a claim for a program outside KubeVirt goes. */
+const settled = (phase: unknown) => phase === 'Attached' || phase === 'Leased'
+
 const summary = computed(() => {
   const nodes = new Set(usb.devices.map((d) => d.status?.node).filter(Boolean))
   return {
@@ -22,13 +25,13 @@ const summary = computed(() => {
     available: usb.devices.filter((d) => d.status?.phase === 'Available').length,
     attached: usb.devices.filter((d) => d.status?.attachedTo).length,
     nodes: nodes.size,
-    pending: usb.claims.filter((c) => c.status?.phase !== 'Attached').length,
+    pending: usb.claims.filter((c) => !settled(c.status?.phase)).length,
   }
 })
 
 const claimColumns: Column<KObject>[] = [
   { key: 'name', label: 'Claim', value: (c) => `${c.metadata.namespace}/${c.metadata.name}` },
-  { key: 'vm', label: 'VM', value: (c) => c.spec?.vmName },
+  { key: 'vm', label: 'VM', value: (c) => c.spec?.vmName || c.spec?.external?.consumer },
   { key: 'phase', label: 'Phase', value: (c) => c.status?.phase ?? 'Pending' },
   { key: 'device', label: 'Device', value: (c) => c.status?.deviceName ?? '' },
   { key: 'selector', label: 'Selector', value: (c) => Object.entries(c.spec?.selector ?? {}).filter(([, v]) => v).map(([k, v]) => `${k}=${v}`).join(' ') },
@@ -62,10 +65,11 @@ const claimColumns: Column<KObject>[] = [
       <LoadError v-if="usb.claimsError" what="the USB claims" :error="usb.claimsError" @retry="usb.retryClaims" />
       <DataTable v-else label="USB claims" :columns="claimColumns" :rows="usb.claims" :row-key="(c) => c.metadata.uid" filterable :loading="!usb.claimsSynced" empty-text="No UsbDeviceClaims">
         <template #cell-vm="{ row, value }">
-          <RouterLink class="text-accent hover:underline" :to="routeTo({ kind: 'vm', name: value as string, namespace: row.metadata.namespace }, 'usb')" @click.stop>{{ value }}</RouterLink>
+          <RouterLink v-if="row.spec?.vmName" class="text-accent hover:underline" :to="routeTo({ kind: 'vm', name: value as string, namespace: row.metadata.namespace }, 'usb')" @click.stop>{{ value }}</RouterLink>
+          <template v-else>{{ value ?? '—' }}</template>
         </template>
         <template #cell-phase="{ row, value }">
-          <span :class="value === 'Attached' ? 'text-ok' : 'text-warn'" :title="row.status?.message">{{ value }}</span>
+          <span :class="settled(value) ? 'text-ok' : 'text-warn'" :title="row.status?.message">{{ value }}</span>
         </template>
         <template #cell-age="{ row, value }">
           <span class="flex items-center gap-2">

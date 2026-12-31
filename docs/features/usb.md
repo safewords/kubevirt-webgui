@@ -61,7 +61,8 @@ The same inventory is shown three ways:
 
 The datacenter panel opens with five counters: **Devices**, **Available**,
 **Attached**, **Nodes with devices** and **Claims waiting** — the last one
-counts claims whose phase is not `Attached`, and is amber while any are.
+counts claims whose phase is neither `Attached` nor `Leased`, and is amber
+while any are.
 
 The device table has these columns. The node's own panel drops **Node**,
 because it is the node you are looking at.
@@ -76,7 +77,7 @@ because it is the node you are looking at.
 | **Identity** | `spec.identity` | how atomic-usb can recognise this device again. Only a value beginning `Serial` is stable enough to follow across re-plugs. |
 | **Phase** | `status.phase` | `Available` is shown green, `Lost` red, anything else (including `Unplugged`) amber. |
 | **Last seen** | `status.lastSeen` | how long ago atomic-usb last saw the device, as "3m ago". |
-| **Attached to** | `status.attachedTo` | `namespace/vmName`, linked to that VM's **USB Devices** panel. Empty when the device is free. |
+| **Attached to** | `status.attachedTo` | `namespace/vmName`, linked to that VM's **USB Devices** panel. A device leased to a program outside KubeVirt shows that program, without a link. A dash when the device is free. |
 
 Device objects are named by atomic-usb, not by you — `usb-8087-0029-23f66d18`
 is a real one. The name is what a non-following claim pins itself to.
@@ -232,8 +233,8 @@ The datacenter panel's **Claims** table is the full view:
 | Column | Field |
 |---|---|
 | **Claim** | `namespace/name` |
-| **VM** | `spec.vmName`, linked to its USB panel |
-| **Phase** | `status.phase`, green on `Attached` and amber otherwise, with `status.message` as the tooltip |
+| **VM** | `spec.vmName`, linked to its USB panel; `spec.external.consumer` for a claim without a VM |
+| **Phase** | `status.phase`, green on `Attached` and `Leased` and amber otherwise, with `status.message` as the tooltip |
 | **Device** | `status.deviceName` — which device the selector actually matched |
 | **Selector** | `spec.selector` as `key=value` pairs |
 | **Path** | `status.sourceNode` → `status.connection.node` |

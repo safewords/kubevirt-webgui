@@ -10,7 +10,7 @@ import { confirm, run } from '@/services/dialogs'
 import DataTable, { type Column } from '@/components/ui/DataTable.vue'
 import LoadError from '@/components/ui/LoadError.vue'
 import Notice from '@/components/ui/Notice.vue'
-import { useUsb, canAttach, canDetach, detachClaim, deviceLabel, followable } from './store'
+import { useUsb, canAttach, canDetach, detachClaim, deviceLabel, followable, holderOf } from './store'
 
 const props = defineProps<{ ctx: ObjectContext }>()
 const usb = useUsb()
@@ -39,7 +39,7 @@ const deviceColumns: Column<KObject>[] = [
   { key: 'node', label: 'Node', value: (d) => d.status?.node },
   { key: 'port', label: 'Port', value: (d) => d.status?.portPath },
   { key: 'phase', label: 'Phase', value: (d) => d.status?.phase },
-  { key: 'claim', label: 'Claimed by', value: (d) => (d.status?.attachedTo ? `${d.status.attachedTo.namespace}/${d.status.attachedTo.vmName}` : '') },
+  { key: 'claim', label: 'Claimed by', value: (d) => (d.status?.attachedTo ? holderOf(d.status.attachedTo) : '') },
 ]
 
 async function enablePassthrough() {

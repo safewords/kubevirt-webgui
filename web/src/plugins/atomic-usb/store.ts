@@ -51,6 +51,10 @@ export function deviceLabel(device: KObject): string {
   return product ? `${product} (${device.spec?.vendorId}:${device.spec?.productId})` : `${device.spec?.vendorId}:${device.spec?.productId}`
 }
 
+/** Who has it: a VM, or for a claim without one the program outside the cluster it is leased to. */
+export const holderOf = ({ namespace, claim, vmName, consumer }: { namespace: string; claim: string; vmName?: string; consumer?: string }) => (vmName ? `${namespace}/${vmName}` : consumer || `${namespace}/${claim}`)
+export const claimHolder = ({ metadata, spec }: KObject) => holderOf({ namespace: metadata.namespace!, claim: metadata.name, vmName: spec?.vmName, consumer: spec?.external?.consumer })
+
 /** A device with a serial of its own is known again wherever it is plugged in. */
 export const followable = (device: KObject | null) => !!device?.spec?.serial && String(device.spec.identity ?? '').startsWith('Serial')
 
@@ -64,7 +68,7 @@ export const canAttachSomewhere = () => canAttach() || useInventory().reachableN
 export async function detachClaim(claim: KObject) {
   const ok = await confirm({
     title: 'Detach USB device',
-    message: `Detach ${claim.status?.deviceName ?? claim.metadata.name} from ${claim.metadata.namespace}/${claim.spec?.vmName}? The claim is deleted and the device is released. A running guest sees it unplugged.`,
+    message: `Detach ${claim.status?.deviceName ?? claim.metadata.name} from ${claimHolder(claim)}? The claim is deleted and the device is released. A running guest sees it unplugged.`,
     confirmText: 'Detach',
     danger: true,
   })
