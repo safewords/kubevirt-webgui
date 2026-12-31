@@ -33,6 +33,17 @@ export const SeveralForwarded: Story = {
   },
 }
 
+/** A device plugged into the node its guest runs on is not forwarded from another. */
+export const AttachedLocally: Story = {
+  parameters: { app: { objects: () => [...usbObjects().filter((o) => o.kind !== 'UsbDeviceClaim'), usbClaim('here', 'web-1', connected('usb-1209-0003-heron-1-4', 'heron', 'heron'))] } },
+  async play({ canvas }) {
+    await expect(await canvas.findByText(/1209:0003/)).toBeVisible()
+    await waitFor(() => expect(calls('watch').some((c) => c.resource === 'usbdeviceclaims')).toBe(true))
+    await new Promise((r) => setTimeout(r, 100))
+    await expect(canvas.queryByText(/forwarded from other nodes/)).toBeNull()
+  },
+}
+
 export const Nothing: Story = {
   args: { on: { kind: 'node', name: 'plover' } },
   parameters: { app: { objects: () => usbObjects().filter((o) => o.kind !== 'UsbDevice') } },

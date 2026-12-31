@@ -8,7 +8,7 @@ import { useUsb } from './store'
 const props = defineProps<{ ctx: ObjectContext }>()
 const usb = useUsb()
 const devices = computed(() => usb.devices.filter((d) => d.status?.node === props.ctx.name))
-const claimsHere = computed(() => usb.claims.filter((c) => c.status?.connection?.node === props.ctx.name))
+const claimsHere = computed(() => usb.claims.filter((c) => c.status?.connection?.node === props.ctx.name && c.status.sourceNode !== props.ctx.name))
 </script>
 
 <template>
