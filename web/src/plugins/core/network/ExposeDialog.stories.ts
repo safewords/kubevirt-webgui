@@ -139,6 +139,19 @@ export const SeveralPorts: Story = {
   },
 }
 
+export const RequestedAddress: Story = {
+  async play() {
+    const form = await open()
+    await userEvent.selectOptions(form.getByLabelText('Type'), 'LoadBalancer')
+    const address = form.getByLabelText('Requested address (optional, MetalLB)')
+    await set(address, '198.51.100.7, lb')
+    await expect(form.getByText('“lb” is not an IP address')).toBeVisible()
+    await expect(create(form)).toBeDisabled()
+    await set(address, '198.51.100.7, 2001:db8::7')
+    await waitFor(() => expect(create(form)).toBeEnabled())
+  },
+}
+
 export const Refused: Story = {
   parameters: { app: { gateway: { 'resource.create': fail(409, 'AlreadyExists', 'services "web-1-ssh" already exists') } } },
   async play() {

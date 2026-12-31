@@ -11,6 +11,7 @@ import { k8s } from '@/api/k8s'
 import { errorMessage } from '@/api/gateway'
 import { isDnsLabel, toDnsLabel } from '@/util/format'
 import { toast } from '@/services/dialogs'
+import { parseIp } from './ip'
 import { VM_NAME_LABEL } from './services'
 
 const props = defineProps<{ namespace: string; vm: string }>()
@@ -86,6 +87,7 @@ const problems = computed(() => {
   const list: string[] = []
   if (!isDnsLabel(name.value)) list.push('the name takes lowercase letters, digits and dashes, up to 63 characters')
   if (!ports.length) list.push('add at least one port')
+  if (type.value === 'LoadBalancer') for (const ip of loadBalancerIP.value.split(',').map((s) => s.trim())) if (ip && !parseIp(ip)) list.push(`“${ip}” is not an IP address`)
   const names = new Set<string>()
   const numbers = new Set<string>()
   for (const p of ports) {
