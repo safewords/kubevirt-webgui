@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { condition, NAMESPACE, pvc, stoppedVm, vm, vmi } from '@/test/fixtures/objects'
+import { condition, NAMESPACE, pvc, stoppedVm, vm, vmi, usualObjects } from '@/test/fixtures/objects'
 import { APP, INSTANCE, scrollable } from '@/test/fixtures/machines'
 import { calls, fail, startTask, theCluster, type Answer } from '@/test/gateway'
 import { panel } from '@/test/story'
@@ -123,6 +123,17 @@ export const MayNotResize: Story = {
     await userEvent.click(await row(canvas, /^Hard Disk .*root/))
     await ready(canvas, 'Edit')
     await new Promise((done) => setTimeout(done, 100))
+    await expect(button(canvas, 'Resize disk')).toBeDisabled()
+  },
+}
+
+/** Its claim was deleted under the VM, or may not be seen: there is nothing to resize. */
+export const ClaimGone: Story = {
+  parameters: { app: { objects: () => usualObjects().filter((o) => o.kind !== 'PersistentVolumeClaim') } },
+  async play({ canvas }) {
+    await ready(canvas, 'Add')
+    await userEvent.click(await row(canvas, /^Hard Disk .*root/))
+    await ready(canvas, 'Edit')
     await expect(button(canvas, 'Resize disk')).toBeDisabled()
   },
 }
