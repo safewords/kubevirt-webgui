@@ -230,12 +230,12 @@ export function formatHint(url: string): string | null {
   const clean = url.split(/[?#]/)[0].toLowerCase()
   const compressed = clean.endsWith('.xz') ? ' (xz-compressed)' : clean.endsWith('.gz') ? ' (gzip-compressed)' : ''
   const base = clean.replace(/\.(xz|gz)$/, '')
-  if (base.endsWith('.iso')) return `ISO image${compressed} — attach it as a CD/DVD drive`
-  if (base.endsWith('.vmdk')) return `VMware VMDK${compressed} — CDI converts it to raw with qemu-img`
+  if (base.endsWith('.iso')) return `ISO image${compressed}: attach it as a CD/DVD drive`
+  if (base.endsWith('.vmdk')) return `VMware VMDK${compressed}, converted by CDI`
   if (base.endsWith('.qcow2') || base.endsWith('.img')) return `QEMU image${compressed}`
-  if (base.endsWith('.vhd') || base.endsWith('.vhdx')) return `Hyper-V ${base.endsWith('.vhdx') ? 'VHDX' : 'VHD'}${compressed} — converted by CDI`
+  if (base.endsWith('.vhd') || base.endsWith('.vhdx')) return `Hyper-V ${base.endsWith('.vhdx') ? 'VHDX' : 'VHD'}${compressed}, converted by CDI`
   if (base.endsWith('.raw')) return `raw disk${compressed}`
-  if (base.endsWith('.ova')) return 'OVA archives are not imported directly: extract the VMDK and import that'
+  if (base.endsWith('.ova')) return 'An OVA is an archive. Extract the VMDK from it and import that.'
   return compressed ? `compressed image${compressed}` : null
 }
 
