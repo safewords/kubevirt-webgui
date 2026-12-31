@@ -66,6 +66,7 @@ const problems = computed(() => {
 const valid = computed(() => Object.keys(problems.value).length === 0)
 
 async function ok() {
+  if (busy.value) return
   touched.value = true
   if (!valid.value) return
   error.value = null
