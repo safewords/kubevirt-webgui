@@ -83,7 +83,10 @@ export const OpensTheTaskLog: Story = {
     const user = await realUser()
     canvas.getByLabelText('Search').focus()
     await run('Start web-1', async () => startTask('vm.start', { kind: 'vm', namespace: 'virtual-machines', name: 'web-1' }))
-    await user.click(await screen.findByRole('button', { name: 'View task log' }))
+    const link = await screen.findByRole('button', { name: 'View task log' })
+    // Pointing at it holds it, however long the click takes to arrive.
+    await userEvent.hover(link)
+    await user.click(link)
     await expect(await screen.findByRole('dialog')).toBeVisible()
     await waitFor(() => expect(screen.queryByRole('button', { name: 'View task log' })).toBeNull())
     await user.keyboard('{Escape}')

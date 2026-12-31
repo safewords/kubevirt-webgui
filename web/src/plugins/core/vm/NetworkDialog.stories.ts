@@ -157,10 +157,8 @@ export const Removed: Story = {
     await opened()
     theCluster().change(APP, { spec: { template: { spec: { domain: { devices: { interfaces: [] } }, networks: [] } } } })
     await user.selectOptions(field('Model'), 'e1000')
-    await waitFor(async () => {
-      await user.click(press('Save'))
-      await expect(screen.getByRole('alert')).toHaveTextContent('Somebody else has removed lan.')
-    })
+    await user.click(press('Save'))
+    await expect(await screen.findByRole('alert')).toHaveTextContent('Somebody else has removed lan.')
     await expect(calls('resource.patch')).toEqual([])
   },
 }

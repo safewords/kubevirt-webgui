@@ -99,4 +99,12 @@ describe('an action', () => {
     openTaskLog('t2')
     expect(opened.mock.calls).toEqual([['t1'], ['t2']])
   })
+
+  it('that link to a task stay as long as an error, so that the link can be reached', async () => {
+    await run('Start web-1', async () => ({ task: 'UPID:1' }))
+    await vi.advanceTimersByTimeAsync(8900)
+    expect(toasts()).toEqual([['info', 'Start web-1', 'Task started', 'UPID:1']])
+    await vi.advanceTimersByTimeAsync(200)
+    expect(toasts()).toEqual([])
+  })
 })

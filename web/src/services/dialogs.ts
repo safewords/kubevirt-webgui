@@ -81,7 +81,7 @@ function countDown(id: number, timeout: number) {
   timers.set(id, { timeout, timer: setTimeout(() => dismissToast(id), timeout) })
 }
 
-export function toast(kind: ToastKind, title: string, message?: string, taskId?: string, timeout = kind === 'error' ? 9000 : 4500) {
+export function toast(kind: ToastKind, title: string, message?: string, taskId?: string, timeout = kind === 'error' || taskId ? 9000 : 4500) {
   const id = nextId++
   toastState.toasts.push({ id, kind, title, message, taskId })
   countDown(id, timeout)
@@ -122,7 +122,7 @@ export async function run<T>(title: string, action: () => Promise<T>, options: {
     const taskId = (result as any)?.task as string | undefined
     if (taskId) {
       if (options.openLog) openTaskLog(taskId)
-      else if (!options.quiet) toast('info', title, 'Task started', taskId, 3500)
+      else if (!options.quiet) toast('info', title, 'Task started', taskId)
     } else if (!options.quiet) {
       toast('success', title)
     }
