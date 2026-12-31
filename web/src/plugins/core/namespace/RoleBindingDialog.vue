@@ -41,7 +41,17 @@ const subject = computed(() =>
     ? { kind: 'ServiceAccount', name: subjectName.value.trim(), namespace: saNamespace.value.trim() }
     : { kind: subjectKind.value, name: subjectName.value.trim(), apiGroup: 'rbac.authorization.k8s.io' },
 )
-const bindingName = computed(() => toDnsLabel(`kve-${roleName.value}-${subject.value.namespace ? `${subject.value.namespace}-` : ''}${subject.value.name}`).replace(/-+$/, ''))
+/**
+ * What it grants, legibly, and a mark of exactly what: a user and a group may
+ * share a name, and names differ in what a label cannot hold.
+ */
+const bindingName = computed(() => {
+  const s = subject.value
+  let mark = 0x811c9dc5
+  for (const c of JSON.stringify([roleName.value, s])) mark = Math.imul(mark ^ c.codePointAt(0)!, 0x01000193) >>> 0
+  const words = toDnsLabel(['kve', roleName.value, s.namespace, s.name].filter(Boolean).join('-')).slice(0, 55)
+  return `${words.replace(/-+$/, '')}-${mark.toString(36)}`
+})
 const ready = computed(() => !!roleName.value && !!subject.value.name && (subjectKind.value !== 'ServiceAccount' || !!subject.value.namespace))
 
 async function save() {

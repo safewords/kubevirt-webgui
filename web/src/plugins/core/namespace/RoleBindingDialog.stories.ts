@@ -71,6 +71,28 @@ export const AnotherRole: Story = {
 }
 
 const LONG = 'a-person-whose-name-is-long-enough-to-be-cut-off-in-a-label'
+/** A user and a group of one name, and names that only differ where a label cannot, or at the far end. */
+export const AlikeButNotTheSame: Story = {
+  async play() {
+    const grants: Array<[string, string]> = [['User', 'ops'], ['Group', 'ops'], ['Group', 'ops:'], ['User', `${LONG}-1`], ['User', `${LONG}-2`]]
+    for (const [i, [kind, name]] of grants.entries()) {
+      if (i) await userEvent.click(screen.getByRole('button', { name: 'Open the dialog' }))
+      const form = await open()
+      await userEvent.selectOptions(form.getByLabelText('Subject'), kind)
+      await userEvent.type(form.getByLabelText(`${kind} name`), name)
+      await userEvent.click(add(form))
+      await waitFor(() => expect(theCluster().list(BINDINGS)).toHaveLength(i + 1))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    }
+    for (const { metadata } of theCluster().list(BINDINGS)) await expect(metadata.name).toMatch(/^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])$/)
+    // The same grant again is the same binding, and the server says that it is there.
+    await userEvent.click(screen.getByRole('button', { name: 'Open the dialog' }))
+    await userEvent.type((await open()).getByLabelText('User name'), 'ops')
+    await userEvent.click(add(await open()))
+    await expect(await screen.findByText(/already exists/)).toBeVisible()
+  },
+}
+
 export const Refused: Story = {
   parameters: { app: { gateway: { 'resource.create': fail(403, 'Forbidden', 'user "ada" is attempting to grant RBAC permissions not currently held') } } },
   async play() {
