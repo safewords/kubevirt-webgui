@@ -18,10 +18,13 @@ import {
   removeListDevice, removeNic, resizeDisk, setRng, setTpm, type HardwareRow,
 } from './hardware'
 import { volumeInfo, volumesOf } from './spec'
+import { held } from './update'
 import { vmApi } from '@/api/k8s'
 
 const props = defineProps<{ ctx: ObjectContext }>()
 const inv = useInventory()
+/** For what outlives this screen: a dialog, and what it saves. */
+const mine = held(props.ctx)
 
 const vm = computed(() => props.ctx.object)
 const vmi = computed(() => props.ctx.related.vmi)
@@ -59,35 +62,35 @@ const mayEdit = computed(() => !!vm.value && can({ verb: 'patch', group: 'kubevi
 const devices = computed(() => vm.value?.spec?.template?.spec?.domain?.devices ?? {})
 
 const addItems = computed<MenuItem[]>(() => [
-  { id: 'disk', title: 'Hard Disk', icon: faHardDrive, run: () => openDialog(AddDiskDialog, { ctx: props.ctx }) },
-  { id: 'cdrom', title: 'CD/DVD Drive', icon: faCompactDisc, run: () => openDialog(AddDiskDialog, { ctx: props.ctx, cdrom: true }) },
-  { id: 'nic', title: 'Network Device', icon: faNetworkWired, run: () => editNic(props.ctx) },
-  { id: 'tpm', title: 'TPM State', icon: faShieldHalved, divider: true, disabled: !!devices.value.tpm, run: () => setTpm(props.ctx, true) },
-  { id: 'rng', title: 'VirtIO RNG', icon: faDice, disabled: !!devices.value.rng, run: () => setRng(props.ctx, true) },
-  { id: 'watchdog', title: 'Watchdog', icon: faDog, disabled: !!devices.value.watchdog, run: () => editWatchdog(props.ctx) },
+  { id: 'disk', title: 'Hard Disk', icon: faHardDrive, run: () => openDialog(AddDiskDialog, { ctx: mine }) },
+  { id: 'cdrom', title: 'CD/DVD Drive', icon: faCompactDisc, run: () => openDialog(AddDiskDialog, { ctx: mine, cdrom: true }) },
+  { id: 'nic', title: 'Network Device', icon: faNetworkWired, run: () => editNic(mine) },
+  { id: 'tpm', title: 'TPM State', icon: faShieldHalved, divider: true, disabled: !!devices.value.tpm, run: () => setTpm(mine, true) },
+  { id: 'rng', title: 'VirtIO RNG', icon: faDice, disabled: !!devices.value.rng, run: () => setRng(mine, true) },
+  { id: 'watchdog', title: 'Watchdog', icon: faDog, disabled: !!devices.value.watchdog, run: () => editWatchdog(mine) },
 ])
 
 function edit(row: HardwareRow | null) {
   if (!row || !row.editable || !mayEdit.value) return
   switch (row.kind) {
     case 'memory':
-      return editMemory(props.ctx)
+      return editMemory(mine)
     case 'cpu':
-      return editCpu(props.ctx)
+      return editCpu(mine)
     case 'firmware':
-      return editFirmware(props.ctx)
+      return editFirmware(mine)
     case 'machine':
-      return editMachine(props.ctx)
+      return editMachine(mine)
     case 'display':
-      return editDisplay(props.ctx)
+      return editDisplay(mine)
     case 'disk':
-      return editDisk(props.ctx, row.name!)
+      return editDisk(mine, row.name!)
     case 'nic':
-      return editNic(props.ctx, row.name)
+      return editNic(mine, row.name)
     case 'tpm':
-      return setTpm(props.ctx, true)
+      return setTpm(mine, true)
     case 'watchdog':
-      return editWatchdog(props.ctx)
+      return editWatchdog(mine)
   }
 }
 
@@ -95,32 +98,32 @@ function remove(row: HardwareRow | null) {
   if (!row || !row.removable || !mayEdit.value) return
   switch (row.kind) {
     case 'disk':
-      return removeDisk(props.ctx, row.name!, !!row.hotplugged)
+      return removeDisk(mine, row.name!, !!row.hotplugged)
     case 'nic':
-      return removeNic(props.ctx, row.name!)
+      return removeNic(mine, row.name!)
     case 'tpm':
-      return setTpm(props.ctx, false)
+      return setTpm(mine, false)
     case 'rng':
-      return setRng(props.ctx, false)
+      return setRng(mine, false)
     case 'watchdog':
-      return editWatchdog(props.ctx, true)
+      return editWatchdog(mine, true)
     case 'gpu':
-      return removeListDevice(props.ctx, 'gpus', row.name!, 'GPU')
+      return removeListDevice(mine, 'gpus', row.name!, 'GPU')
     case 'hostDevice':
-      return removeListDevice(props.ctx, 'hostDevices', row.name!, 'host device')
+      return removeListDevice(mine, 'hostDevices', row.name!, 'host device')
     case 'input':
-      return removeListDevice(props.ctx, 'inputs', row.name!, 'input device')
+      return removeListDevice(mine, 'inputs', row.name!, 'input device')
   }
 }
 
 function resize(row: HardwareRow | null) {
   if (!row?.resizable) return
   const claim = volumeInfo(volumesOf(vm.value?.spec?.template?.spec).find((v) => v.name === row.name)).claim
-  return resizeDisk(props.ctx, row.name!, claim ? (pvcByName.value.get(claim) ?? null) : null)
+  return resizeDisk(mine, row.name!, claim ? (pvcByName.value.get(claim) ?? null) : null)
 }
 
 async function restart() {
-  await run(`Restart ${props.ctx.name}`, () => vmApi.action('restart', props.ctx.namespace!, props.ctx.name), { openLog: true })
+  await run(`Restart ${mine.name}`, () => vmApi.action('restart', mine.namespace!, mine.name), { openLog: true })
 }
 </script>
 

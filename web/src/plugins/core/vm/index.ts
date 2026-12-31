@@ -4,7 +4,7 @@ import {
   faDisplay, faTrash, faArrowRightArrowLeft, faScroll, faMicrochip, faCloud, faSliders, faCamera, faRoute, faClone,
   faHeadset, faTags, faNoteSticky,
 } from '@fortawesome/free-solid-svg-icons'
-import type { ObjectContext, PluginApi } from '@/plugins/registry'
+import type { ActionDef, ObjectContext, PluginApi } from '@/plugins/registry'
 import { vmApi } from '@/api/k8s'
 import { confirm, openDialog, run } from '@/services/dialogs'
 import { liveInstance, vmState } from '@/util/kubevirt'
@@ -22,6 +22,7 @@ import MigrateDialog from './MigrateDialog.vue'
 import CloneDialog from './CloneDialog.vue'
 import SnapshotDialog from './SnapshotDialog.vue'
 import { editNotes, editTags } from './options'
+import { held } from './update'
 
 const state = (ctx: ObjectContext) => vmState(ctx.object, ctx.related.vmi)
 const isRunning = (ctx: ObjectContext) => ['running', 'paused', 'migrating'].includes(state(ctx))
@@ -64,7 +65,10 @@ export function setupVm(api: PluginApi) {
   api.panel({ id: 'events', kind: 'vm', title: 'Events', icon: faScroll, order: 80, component: VmEvents })
   api.panel({ id: 'yaml', kind: 'vm', title: 'YAML', icon: faFileCode, order: 90, component: VmYaml })
 
-  api.action({
+  // An action keeps to the VM it was chosen on, wherever its dialog is answered.
+  const action = (def: ActionDef) => api.action({ ...def, run: (ctx) => def.run(held(ctx)) })
+
+  action({
     id: 'start',
     kind: 'vm',
     title: 'Start',
@@ -81,7 +85,7 @@ export function setupVm(api: PluginApi) {
         : power(ctx, 'start', 'Start'),
   })
 
-  api.action({
+  action({
     id: 'shutdown',
     kind: 'vm',
     group: 'power',
@@ -92,7 +96,7 @@ export function setupVm(api: PluginApi) {
     access: (ctx) => subresource(ctx, 'virtualmachines', 'stop'),
     run: (ctx) => power(ctx, 'shutdown', 'Shutdown', { ask: `Shut down ${ctx.namespace}/${ctx.name}? The guest is asked to power off (ACPI) and given its grace period.` }),
   })
-  api.action({
+  action({
     id: 'stop',
     kind: 'vm',
     group: 'power',
@@ -103,7 +107,7 @@ export function setupVm(api: PluginApi) {
     access: (ctx) => subresource(ctx, 'virtualmachines', 'stop'),
     run: (ctx) => power(ctx, 'stop', 'Stop', { force: true, danger: true, ask: `Stop ${ctx.namespace}/${ctx.name} immediately? This is like pulling the power cable; unsaved data in the guest is lost.` }),
   })
-  api.action({
+  action({
     id: 'reboot',
     kind: 'vm',
     group: 'power',
@@ -114,7 +118,7 @@ export function setupVm(api: PluginApi) {
     access: (ctx) => subresource(ctx, 'virtualmachineinstances', 'softreboot'),
     run: (ctx) => power(ctx, 'reboot', 'Reboot', { ask: `Reboot ${ctx.namespace}/${ctx.name} from inside the guest (requires the guest agent or ACPI)?` }),
   })
-  api.action({
+  action({
     id: 'restart',
     kind: 'vm',
     group: 'power',
@@ -125,7 +129,7 @@ export function setupVm(api: PluginApi) {
     access: (ctx) => subresource(ctx, 'virtualmachines', 'restart'),
     run: (ctx) => power(ctx, 'restart', 'Restart', { ask: `Restart ${ctx.namespace}/${ctx.name}? The instance is recreated, picking up any configuration changes, and may land on another node.` }),
   })
-  api.action({
+  action({
     id: 'reset',
     kind: 'vm',
     group: 'power',
@@ -137,7 +141,7 @@ export function setupVm(api: PluginApi) {
     access: (ctx) => subresource(ctx, 'virtualmachineinstances', 'reset'),
     run: (ctx) => power(ctx, 'reset', 'Reset', { danger: true, ask: `Hard-reset ${ctx.namespace}/${ctx.name}? The guest restarts without shutting down.` }),
   })
-  api.action({
+  action({
     id: 'pause',
     kind: 'vm',
     group: 'power',
@@ -149,7 +153,7 @@ export function setupVm(api: PluginApi) {
     access: (ctx) => subresource(ctx, 'virtualmachineinstances', 'pause'),
     run: (ctx) => power(ctx, 'pause', 'Pause'),
   })
-  api.action({
+  action({
     id: 'resume',
     kind: 'vm',
     group: 'power',
@@ -164,7 +168,7 @@ export function setupVm(api: PluginApi) {
   const popout = (ctx: ObjectContext, kind: 'vnc' | 'serial') =>
     window.open(`/console/${encodeURIComponent(ctx.namespace!)}/${encodeURIComponent(ctx.name)}?kind=${kind}`, `${kind}-${ctx.namespace}-${ctx.name}`, kind === 'vnc' ? 'width=1100,height=760' : 'width=980,height=640')
 
-  api.action({
+  action({
     id: 'console-vnc',
     kind: 'vm',
     group: 'console',
@@ -175,7 +179,7 @@ export function setupVm(api: PluginApi) {
     access: (ctx) => ({ verb: 'get', group: 'subresources.kubevirt.io', resource: 'virtualmachineinstances', subresource: 'vnc', namespace: ctx.namespace, name: ctx.name }),
     run: (ctx) => popout(ctx, 'vnc'),
   })
-  api.action({
+  action({
     id: 'console-serial',
     kind: 'vm',
     group: 'console',
@@ -187,7 +191,7 @@ export function setupVm(api: PluginApi) {
     run: (ctx) => popout(ctx, 'serial'),
   })
 
-  api.action({
+  action({
     id: 'migrate',
     kind: 'vm',
     group: 'primary',
@@ -199,7 +203,7 @@ export function setupVm(api: PluginApi) {
     run: (ctx) => openDialog(MigrateDialog, { ctx }),
   })
 
-  api.action({
+  action({
     id: 'clone',
     kind: 'vm',
     group: 'more',
@@ -211,7 +215,7 @@ export function setupVm(api: PluginApi) {
     access: (ctx) => ({ verb: 'create', group: 'clone.kubevirt.io', resource: 'virtualmachineclones', namespace: ctx.namespace }),
     run: (ctx) => openDialog(CloneDialog, { ctx }),
   })
-  api.action({
+  action({
     id: 'snapshot',
     kind: 'vm',
     group: 'more',
@@ -223,7 +227,7 @@ export function setupVm(api: PluginApi) {
     access: (ctx) => ({ verb: 'create', group: 'snapshot.kubevirt.io', resource: 'virtualmachinesnapshots', namespace: ctx.namespace }),
     run: (ctx) => openDialog(SnapshotDialog, { ctx }),
   })
-  api.action({
+  action({
     id: 'tags',
     kind: 'vm',
     group: 'more',
@@ -235,7 +239,7 @@ export function setupVm(api: PluginApi) {
     access: (ctx) => ({ verb: 'patch', group: 'kubevirt.io', resource: 'virtualmachines', namespace: ctx.namespace, name: ctx.name }),
     run: editTags,
   })
-  api.action({
+  action({
     id: 'notes',
     kind: 'vm',
     group: 'more',
@@ -247,7 +251,7 @@ export function setupVm(api: PluginApi) {
     run: editNotes,
   })
 
-  api.action({
+  action({
     id: 'delete',
     kind: 'vm',
     group: 'more',

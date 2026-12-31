@@ -13,6 +13,34 @@ import { isRpcError } from '@/api/gateway'
 import { k8s } from '@/api/k8s'
 import { patchVm, VM_API } from './spec'
 
+/**
+ * The context of the object it shows now, for good. The screen's own context
+ * follows the address, so after a dialog it may be about another VM.
+ */
+export function held(ctx: ObjectContext): ObjectContext {
+  const { kind, name, namespace } = ctx
+  let { object, related } = ctx
+  const refresh = () => {
+    if (ctx.kind === kind && ctx.name === name && ctx.namespace === namespace) ({ object, related } = ctx)
+  }
+  return {
+    kind,
+    name,
+    namespace,
+    get object() {
+      refresh()
+      return object
+    },
+    get related() {
+      refresh()
+      return related
+    },
+    get synced() {
+      return ctx.synced
+    },
+  }
+}
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 export async function updateVm(ctx: ObjectContext, build: (vm: KObject) => Record<string, any>) {

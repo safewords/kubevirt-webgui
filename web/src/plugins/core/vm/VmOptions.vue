@@ -5,8 +5,11 @@ import type { ObjectContext } from '@/plugins/registry'
 import { can } from '@/stores/access'
 import Notice from '@/components/ui/Notice.vue'
 import { optionRows } from './options'
+import { held } from './update'
 
 const props = defineProps<{ ctx: ObjectContext }>()
+/** For what outlives this screen: a dialog, and what it saves. */
+const mine = held(props.ctx)
 
 const rows = computed(() => (props.ctx.object ? optionRows(props.ctx) : []))
 const selectedId = ref<string | null>(null)
@@ -15,7 +18,7 @@ const mayEdit = computed(() => can({ verb: 'patch', group: 'kubevirt.io', resour
 
 function edit(id: string | null) {
   const row = rows.value.find((r) => r.id === id)
-  if (row && mayEdit.value) row.edit(props.ctx)
+  if (row && mayEdit.value) row.edit(mine)
 }
 </script>
 
