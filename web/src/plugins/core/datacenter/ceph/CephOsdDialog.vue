@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** One OSD: its disk and how healthy it is, where its data sits, and what can be done to it. */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { faHardDrive, faArrowRightFromBracket, faArrowRightToBracket, faArrowDown, faMagnifyingGlass, faScaleBalanced, faFlag } from '@fortawesome/free-solid-svg-icons'
 import Modal from '@/components/ui/Modal.vue'
 import Notice from '@/components/ui/Notice.vue'
@@ -8,10 +8,13 @@ import TimeChart from '@/components/ui/TimeChart.vue'
 import { gateway, errorMessage } from '@/api/gateway'
 import { confirm, run } from '@/services/dialogs'
 import { bytes } from '@/util/format'
-import { ceph, refreshCeph, latencyPoints, rate, ops, ms, SLOW_MS, historyWindowMs } from './useCeph'
+import { ceph, refreshSoon, useCephPolling, latencyPoints, rate, ops, ms, SLOW_MS, historyWindowMs } from './useCeph'
 
 const props = defineProps<{ id: number }>()
 const emit = defineEmits<{ close: [result?: boolean] }>()
+
+// The figures stay live here even if the panel below goes away.
+onBeforeUnmount(useCephPolling())
 
 const osd = computed(() => ceph.osds?.osds?.find((o) => o.id === props.id))
 const prom = computed(() => ceph.status?.osds?.find((o) => Number(o.id) === props.id))
@@ -36,7 +39,7 @@ async function act(action: string, title: string, message: string, extra: Record
   const ok = await confirm({ title, message, confirmText: title, danger })
   if (!ok) return
   await run(title, () => gateway.call('ceph.osd.action', { id: props.id, action, ...extra }), { openLog: true })
-  setTimeout(refreshCeph, 1500)
+  refreshSoon()
 }
 
 function markOut() {
@@ -66,7 +69,7 @@ async function toggleNoout() {
   })
   if (!ok) return
   await run(`noout on osd.${props.id}`, () => gateway.call('ceph.flag', { flag: 'noout', enabled: enable, osds: [props.id] }), { quiet: true })
-  setTimeout(refreshCeph, 1500)
+  refreshSoon()
 }
 onMounted(() => {
   weight.value = osd.value?.reweight ?? 1

@@ -81,37 +81,56 @@ const state = reactive({
   users: 0,
 })
 let timer: ReturnType<typeof setInterval> | null = null
+let soon: ReturnType<typeof setTimeout> | undefined
+/** The newest request made, and the newest one whose answer is on screen. */
+let asked = 0
+let shown = 0
 
 export async function refreshCeph() {
+  const turn = ++asked
   state.loading = true
   try {
     const [status, osds] = await Promise.all([
       gateway.call<CephStatus>('ceph.status', { historyHours: 6 }),
       gateway.call<CephOsds>('ceph.osds', {}).catch((e) => ({ available: false, reason: errorMessage(e) }) as CephOsds),
     ])
+    // Slower than one asked after it, or the panel is gone.
+    if (turn < shown) return
+    shown = turn
     state.status = status
     state.osds = osds
     state.statusError = null
   } catch (e) {
+    if (turn < shown) return
+    shown = turn
     state.statusError = errorMessage(e)
   } finally {
-    state.loading = false
+    if (turn === asked) state.loading = false
   }
+}
+
+/** Once a change has had a moment to reach Ceph. Dropped when nobody is looking any more. */
+export function refreshSoon() {
+  clearTimeout(soon)
+  if (state.users) soon = setTimeout(refreshCeph, 1500)
 }
 
 /** Start polling while a Ceph view is on screen; the returned function stops it. */
 export function useCephPolling() {
   state.users++
   if (state.users === 1) {
-    refreshCeph()
-    timer = setInterval(refreshCeph, 15000)
+    void refreshCeph()
+    // A manager that takes longer than the interval is not asked again meanwhile.
+    timer = setInterval(() => state.loading || refreshCeph(), 15000)
   }
   return () => {
     state.users--
-    if (state.users === 0 && timer) {
-      clearInterval(timer)
-      timer = null
-    }
+    if (state.users > 0) return
+    clearInterval(timer!)
+    clearTimeout(soon)
+    // Old figures, and what another user was allowed, are not for the next visit.
+    shown = ++asked
+    Object.assign(state, { status: null, osds: null, statusError: null, loading: false })
   }
 }
 

@@ -14,7 +14,7 @@ import { bytes } from '@/util/format'
 import Notice from '@/components/ui/Notice.vue'
 import Sparkline from './Sparkline.vue'
 import CephOsdDialog from './CephOsdDialog.vue'
-import { ceph, refreshCeph, latencyPoints, FLAGS, SLOW_MS, rate, ops, ms, type CephOsd } from './useCeph'
+import { ceph, refreshSoon, latencyPoints, FLAGS, SLOW_MS, rate, ops, ms, type CephOsd } from './useCeph'
 
 const inv = useInventory()
 const o = computed(() => ceph.osds)
@@ -73,7 +73,7 @@ async function toggleFlag(name: string, label: string, meaning: string) {
   })
   if (!ok) return
   await run(`${enable ? 'Set' : 'Clear'} ${name}`, () => gateway.call('ceph.flag', { flag: name, enabled: enable }), { quiet: true })
-  setTimeout(refreshCeph, 1500)
+  refreshSoon()
 }
 
 async function maintenance(host: string, list: CephOsd[]) {
@@ -88,7 +88,7 @@ async function maintenance(host: string, list: CephOsd[]) {
   })
   if (!ok) return
   await run(enable ? `Maintenance on ${host}` : `End maintenance on ${host}`, () => gateway.call('ceph.flag', { flag: 'noout', enabled: enable, osds: ids }), { quiet: true })
-  setTimeout(refreshCeph, 1500)
+  refreshSoon()
 }
 
 function open(x: CephOsd) {
