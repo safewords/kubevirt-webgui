@@ -9,10 +9,9 @@ export function useObjectContext(props: { kind: string; name?: string; namespace
 
   const primary = useObject(() => (kind.value?.resource && props.name ? kind.value.resource(ref_.value) : null))
 
-  // Related objects: a fixed set of keys per kind, each its own watch.
   const relatedParams = computed(() => (kind.value?.related && props.name ? kind.value.related(ref_.value) : {}))
-  const relatedKeys = computed(() => Object.keys(relatedParams.value))
   // Up to four related watches; a kind names which keys fill them.
+  const relatedKeys = computed(() => Object.keys(relatedParams.value).slice(0, 4))
   const slots = [0, 1, 2, 3].map((index) => useWatch(() => {
     const key = relatedKeys.value[index]
     return key ? relatedParams.value[key] : null
@@ -36,7 +35,7 @@ export function useObjectContext(props: { kind: string; name?: string; namespace
       ctx.object = primary.object.value
       ctx.synced = kind.value?.resource ? primary.synced.value : true
       const related: Record<string, any> = {}
-      relatedKeys.value.forEach((key, index) => (related[key] = slots[index]?.items.value[0] ?? null))
+      relatedKeys.value.forEach((key, index) => (related[key] = slots[index].items.value[0] ?? null))
       ctx.related = related
     },
     { immediate: true },

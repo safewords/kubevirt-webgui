@@ -21,9 +21,16 @@ export function insideApp(next: unknown): string {
   return url.pathname + url.search + url.hash
 }
 
-/** `Hardware · web-1 · kubevirt-webgui`, kept up to date while the component is there. */
+/** `web-1 · Hardware · kubevirt-webgui`, kept up to date while the component is there. */
 export function usePageTitle(parts: () => Array<string | undefined>) {
   watchEffect(() => {
     document.title = [...parts(), gateway.hello.value?.server.product ?? 'kubevirt-webgui'].filter(Boolean).join(' · ')
   })
+}
+
+/** Say where a new page is: its heading takes the focus, so a screen reader reads it. */
+export function focusHeading() {
+  const heading = document.querySelector<HTMLElement>('h1')
+  heading?.setAttribute('tabindex', '-1')
+  heading?.focus({ preventScroll: true })
 }

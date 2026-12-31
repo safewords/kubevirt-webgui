@@ -3,31 +3,27 @@
  * One object on screen: its heading and toolbar, the panel menu down the
  * side, and the chosen panel. Everything but the frame comes from plugins.
  */
-import { computed } from 'vue'
-import { useRouter } from 'vue-router'
-import { faCircleQuestion } from '@fortawesome/free-solid-svg-icons'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { registry, byOrder, type ActionDef, type ObjectContext, type PanelDef } from '@/plugins/registry'
 import { useCluster } from '@/stores/cluster'
 import { useObjectContext } from './objectContext'
 import { can } from '@/stores/access'
 import { routeTo } from '@/util/nav'
 import DropdownMenu, { type MenuItem } from '@/components/ui/DropdownMenu.vue'
+import LoadError from '@/components/ui/LoadError.vue'
 import Notice from '@/components/ui/Notice.vue'
+import { errorMessage } from '@/api/gateway'
+import { toast } from '@/services/dialogs'
+import { usePageTitle } from '@/services/page'
 
 const props = defineProps<{ kind: string; name?: string; namespace?: string; panel?: string }>()
-const router = useRouter()
 const cluster = useCluster()
 
 const { kind, ctx, primary } = useObjectContext(props)
 
-function available(def: { requires?: string[]; when?: (c: ObjectContext) => boolean; visible?: (c: ObjectContext) => boolean }) {
-  if (def.requires && !def.requires.every((r) => cluster.has(r))) return false
-  if ('when' in def && def.when && !def.when(ctx)) return false
-  if ('visible' in def && def.visible && !def.visible(ctx)) return false
-  return true
-}
+const served = (def: { requires?: string[] }) => !def.requires || def.requires.every((r) => cluster.has(r))
 
-const panels = computed<PanelDef[]>(() => registry.panels.filter((p) => p.kind === props.kind && available(p)).sort(byOrder))
+const panels = computed<PanelDef[]>(() => registry.panels.filter((p) => p.kind === props.kind && served(p) && (!p.when || p.when(ctx))).sort(byOrder))
 const activePanel = computed(() => panels.value.find((p) => p.id === props.panel) ?? panels.value.find((p) => p.id === kind.value?.defaultPanel) ?? panels.value[0])
 
 const groupedPanels = computed(() => {
@@ -43,18 +39,27 @@ const groupedPanels = computed(() => {
 
 function allowed(action: ActionDef): boolean | undefined {
   if (!action.access) return true
-  const checks = action.access(ctx)
-  const list = Array.isArray(checks) ? checks : [checks]
-  let result: boolean | undefined = true
-  for (const check of list) {
-    const r = can(check)
-    if (r === false) return false
-    if (r === undefined) result = undefined
+  const answers = [action.access(ctx)].flat().map(can)
+  if (answers.includes(false)) return false
+  return answers.includes(undefined) ? undefined : true
+}
+const disabled = (action: ActionDef) => (action.enabled ? !action.enabled(ctx) : false) || allowed(action) !== true
+
+/** Under way: a second click while the first still asks or works does nothing. */
+const running = reactive(new Set<string>())
+async function perform(action: ActionDef) {
+  if (running.has(action.id)) return
+  running.add(action.id)
+  try {
+    await action.run(ctx)
+  } catch (e) {
+    toast('error', title(action), errorMessage(e))
+  } finally {
+    running.delete(action.id)
   }
-  return result
 }
 
-const actions = computed(() => registry.actions.filter((a) => a.kind === props.kind && available(a)).sort(byOrder))
+const actions = computed(() => registry.actions.filter((a) => a.kind === props.kind && served(a) && (!a.visible || a.visible(ctx))).sort(byOrder))
 function title(action: ActionDef) {
   return typeof action.title === 'function' ? action.title(ctx) : action.title
 }
@@ -65,8 +70,9 @@ function toItem(action: ActionDef): MenuItem {
     icon: action.icon,
     danger: action.danger,
     divider: action.divider,
-    disabled: (action.enabled ? !action.enabled(ctx) : false) || allowed(action) !== true,
-    run: () => action.run(ctx),
+    disabled: disabled(action),
+    hint: allowed(action) === false ? 'No permission' : undefined,
+    run: () => void perform(action),
   }
 }
 const primaryActions = computed(() => actions.value.filter((a) => (a.group ?? 'primary') === 'primary'))
@@ -79,26 +85,41 @@ const menuTitles: Record<string, string> = { power: 'Shutdown', console: 'Consol
 
 const heading = computed(() => (kind.value?.heading ? kind.value.heading(ctx) : `${kind.value?.title ?? props.kind} ${props.name ?? ''}`))
 
-function openPanel(panel: PanelDef) {
-  router.push(routeTo({ kind: props.kind, name: props.name, namespace: props.namespace }, panel.id))
-}
+usePageTitle(() => [props.name ?? kind.value?.title, activePanel.value?.title])
+
+/** "virtual machine", "USB device": the title inside a sentence. */
+const thing = computed(() => kind.value!.title.replace(/\b[A-Z](?=[a-z])/g, (letter) => letter.toLowerCase()))
+/** A machine can run without a VirtualMachine, and a disk be on its way without a claim. */
+const remains = computed(() => Object.values(ctx.related).find((object) => object)?.kind)
+
+// On a phone the panels are a strip: keep the one on screen in sight.
+const nav = ref<HTMLElement | null>(null)
+watch(
+  () => activePanel.value?.id,
+  async () => {
+    await nextTick()
+    nav.value?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  },
+  { immediate: true },
+)
 </script>
 
 <template>
-  <section v-if="kind" class="flex h-full min-h-0 flex-col bg-surface-0">
-    <div class="flex h-11 shrink-0 items-center gap-2 border-b border-line bg-surface-1 px-3">
+  <main v-if="kind" class="flex h-full min-h-0 flex-col bg-surface-0">
+    <div class="flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b border-line bg-surface-1 px-3 py-1.5 md:h-11 md:flex-nowrap md:py-0">
       <Fa :icon="kind.icon" class="text-accent" />
-      <h1 class="truncate text-[14px] font-semibold">{{ heading }}</h1>
+      <h1 class="min-w-0 truncate text-[14px] font-semibold max-md:flex-1 max-md:whitespace-normal max-md:break-words" :title="heading">{{ heading }}</h1>
       <component :is="kind.status" v-if="kind.status" :ctx="ctx" />
-      <div class="ml-auto flex items-center gap-1.5">
+      <div class="flex flex-wrap items-center justify-end gap-1.5 md:ml-auto md:shrink-0 md:flex-nowrap">
         <button
           v-for="action in primaryActions"
           :key="action.id"
+          type="button"
           class="btn"
           :class="action.danger ? 'btn-danger' : ''"
-          :disabled="(action.enabled ? !action.enabled(ctx) : false) || allowed(action) !== true"
+          :disabled="disabled(action)"
           :title="allowed(action) === false ? 'You do not have permission for this' : title(action)"
-          @click="action.run(ctx)"
+          @click="perform(action)"
         >
           <Fa :icon="action.icon" />{{ title(action) }}
         </button>
@@ -108,44 +129,53 @@ function openPanel(panel: PanelDef) {
           :items="menu.items"
           :split="menu.group === 'power'"
           :title="menu.group === 'power' ? undefined : menuTitles[menu.group]"
-          :icon="menu.group === 'power' ? menu.items[0]?.icon : menu.group === 'console' ? registry.actions.find((a) => a.kind === kind.id && a.group === 'console')?.icon : undefined"
+          :icon="menu.group === 'more' ? undefined : menu.items[0].icon"
           align="right"
         />
       </div>
     </div>
 
-    <div class="flex min-h-0 flex-1">
-      <nav class="w-52 shrink-0 overflow-y-auto border-r border-line bg-surface-1 py-1.5">
+    <div class="flex min-h-0 flex-1 max-md:flex-col">
+      <nav
+        ref="nav"
+        :aria-label="`Panels of ${heading}`"
+        class="flex shrink-0 overflow-x-auto border-b border-line bg-surface-1 md:block md:w-52 md:overflow-x-hidden md:overflow-y-auto md:border-r md:border-b-0 md:py-1.5"
+      >
         <template v-for="(g, gi) in groupedPanels" :key="gi">
-          <div v-if="g.group" class="px-3 pt-2.5 pb-1 text-[11px] font-semibold tracking-wide text-fg-subtle uppercase">{{ g.group }}</div>
-          <button
+          <div v-if="g.group" class="px-3 pt-2.5 pb-1 text-[11px] font-semibold tracking-wide text-fg-subtle uppercase max-md:hidden">{{ g.group }}</div>
+          <RouterLink
             v-for="panel in g.panels"
             :key="panel.id"
-            class="flex h-8 w-full items-center gap-2.5 px-3 text-left"
-            :class="activePanel?.id === panel.id ? 'bg-selection font-medium text-fg shadow-[inset_3px_0_0_var(--accent)]' : 'text-fg-muted hover:bg-surface-3 hover:text-fg'"
-            @click="openPanel(panel)"
+            :to="routeTo({ kind: kind.id, name, namespace }, panel.id)"
+            :aria-current="activePanel.id === panel.id ? 'page' : undefined"
+            class="flex h-8 w-full shrink-0 items-center gap-2.5 px-3 text-left max-md:h-9 max-md:w-auto"
+            :class="activePanel.id === panel.id ? 'bg-selection font-medium text-fg shadow-[inset_0_-3px_0_var(--accent)] md:shadow-[inset_3px_0_0_var(--accent)]' : 'text-fg-muted hover:bg-surface-3 hover:text-fg'"
           >
-            <Fa :icon="panel.icon" class="w-4" :class="activePanel?.id === panel.id ? 'text-accent' : ''" />
+            <Fa :icon="panel.icon" class="w-4" :class="activePanel.id === panel.id ? 'text-accent' : ''" />
             <span class="truncate">{{ panel.title }}</span>
-          </button>
+          </RouterLink>
         </template>
       </nav>
 
-      <main class="min-w-0 flex-1 overflow-auto">
-        <div v-if="kind.resource && ctx.synced && !ctx.object" class="p-4">
-          <Notice kind="warning" :title="`${kind.title} not found`">
-            <template v-if="primary.error.value">{{ primary.error.value.message }}</template>
-            <template v-else>{{ namespace ? `${namespace}/` : '' }}{{ name }} does not exist, or you cannot see it.</template>
+      <div role="region" :aria-label="activePanel?.title ?? heading" tabindex="0" class="min-h-0 min-w-0 flex-1 overflow-auto">
+        <div v-if="kind.resource && !ctx.object && primary.error.value" class="p-4">
+          <LoadError :what="`this ${thing}`" :error="primary.error.value" @retry="primary.retry()" />
+        </div>
+        <div v-else-if="kind.resource && ctx.synced && !ctx.object" class="p-4">
+          <Notice kind="warning" :title="`There is no ${thing} ${name}`">
+            <template v-if="remains">Only a {{ remains }} of that name exists{{ namespace ? ` in ${namespace}` : '' }}, so there is nothing to manage here.</template>
+            <template v-else>It may have been deleted or renamed{{ namespace ? `, or be in another namespace than ${namespace}` : '' }}.</template>
           </Notice>
         </div>
-        <component :is="activePanel.component" v-else-if="activePanel" :key="`${kind.id}/${namespace}/${name}/${activePanel.id}`" :ctx="ctx" />
+        <component :is="activePanel.component" v-else-if="activePanel" :key="activePanel.id" :ctx="ctx" />
         <div v-else class="p-4">
-          <Notice kind="empty">No panels are available here.</Notice>
+          <Notice kind="empty">There is nothing to show here.</Notice>
         </div>
-      </main>
+      </div>
     </div>
-  </section>
-  <div v-else class="p-6">
-    <Notice kind="warning" title="Unknown object type"><Fa :icon="faCircleQuestion" /> Nothing is registered for “{{ props.kind }}”. Is the plugin that provides it enabled?</Notice>
-  </div>
+  </main>
+  <main v-else class="p-6">
+    <h1 class="sr-only">Unknown page</h1>
+    <Notice kind="warning" title="Unknown kind of object">Nothing here shows a “{{ props.kind }}”. The plugin that does may be turned off, or need something the cluster does not serve.</Notice>
+  </main>
 </template>

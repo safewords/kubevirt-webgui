@@ -2,19 +2,16 @@ import { nextTick } from 'vue'
 import { createRouter, createWebHistory, START_LOCATION, type Router, type RouterHistory } from 'vue-router'
 import { useSession } from '@/stores/session'
 import { gateway } from '@/api/gateway'
-import { insideApp } from '@/services/page'
+import { focusHeading, insideApp } from '@/services/page'
 
 const Empty = { render: () => null }
 
-/** Say where a new page is: its heading takes the focus, so a screen reader reads it. */
 export function focusOnRouteChange(router: Router) {
   router.afterEach(async (to, from, failure) => {
     // Not the first page, which the browser announces, nor a change of query.
     if (failure || from === START_LOCATION || to.path === from.path) return
     await nextTick()
-    const heading = document.querySelector<HTMLElement>('h1')
-    heading?.setAttribute('tabindex', '-1')
-    heading?.focus({ preventScroll: true })
+    focusHeading()
   })
 }
 
