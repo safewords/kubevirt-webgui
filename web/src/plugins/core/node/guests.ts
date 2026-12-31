@@ -15,5 +15,9 @@ export const guestsLoaded = () => can(LIST) !== undefined && useInventory().sync
 /** Whether this person sees the machines of every namespace, or only of their own. */
 export const seesEveryGuest = () => can(LIST) === true
 
+export function migrating(vmi: KObject): boolean {
+  return useInventory().migrations.some((m) => m.metadata.namespace === vmi.metadata.namespace && m.spec?.vmiName === vmi.metadata.name && !['Succeeded', 'Failed'].includes(m.status?.phase))
+}
+
 /** `1 VM`, `3 VMs`. */
 export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`

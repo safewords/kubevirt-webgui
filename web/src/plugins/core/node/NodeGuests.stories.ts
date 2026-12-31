@@ -80,6 +80,66 @@ export const FinishedIsNotRunning: Story = {
   },
 }
 
+export const MigrateAll: Story = {
+  parameters: { app: { gateway: { 'vm.migrate': ({ params }: any) => (params.name === 'database' ? fail(409, 'Conflict', 'admission webhook denied the request: in-flight migration detected')(params) : startTask('vm.migrate', { kind: 'vm', ...params })) } } },
+  async play({ canvas }) {
+    const button = await all(canvas)
+    await waitFor(() => expect(button).toBeEnabled())
+    await waitFor(() => expect(within(canvas.getByRole('row', { name: /windows-lab/ })).getByRole('button', { name: 'Migrate' })).toBeEnabled())
+    await userEvent.click(button)
+    await expect(await screen.findByText(/Start 3 live migrations off kestrel\?.*1 other VM here cannot be migrated now/)).toBeVisible()
+    await confirmIt('Cancel')
+    await expect(calls('vm.migrate')).toEqual([])
+    await userEvent.click(button)
+    await confirmIt('Migrate all')
+    // It says what became of them, and which one was refused.
+    await waitFor(() => expect(screen.getByText('Migrating 2 of 3 VMs off kestrel')).toBeVisible())
+    await expect(screen.getByText('Migrate virtual-machines/database')).toBeVisible()
+    await expect(calls('vm.migrate').map((c) => c.name).sort()).toEqual(['database', 'mail', 'windows-lab'])
+  },
+}
+
+/** Those that are already on their way, and those in a namespace that is not theirs, are left alone. */
+export const SomeCannotBeMoved: Story = {
+  parameters: {
+    app: {
+      objects: () => [...objects(), migration('mail', 'Running'), migration('database', 'Succeeded')],
+      gateway: { 'access.review': ({ params }: any) => params.checks.map((c: any) => ({ allowed: !(c.resource === 'virtualmachineinstancemigrations' && c.verb === 'create' && c.namespace === 'lab') })) },
+    },
+  },
+  async play({ canvas }) {
+    await expect(await canvas.findByRole('button', { name: 'Migrating' })).toBeDisabled()
+    const button = await all(canvas)
+    await waitFor(() => expect(button).toBeEnabled())
+    await userEvent.click(button)
+    await expect(await screen.findByText(/Start 1 live migration off kestrel\?.*3 other VMs here cannot be migrated now, or already are being migrated/)).toBeVisible()
+    await confirmIt('Migrate all')
+    await waitFor(() => expect(calls('vm.migrate').map((c) => c.name)).toEqual(['database']))
+  },
+}
+
+export const AllRefused: Story = {
+  parameters: { app: { gateway: { 'vm.migrate': fail(403, 'Forbidden', 'migrations are not allowed here') } } },
+  args: { on: { kind: 'node', name: 'heron' } },
+  async play({ canvas }) {
+    const button = await all(canvas)
+    await waitFor(() => expect(button).toBeEnabled())
+    await userEvent.click(button)
+    await confirmIt('Migrate all')
+    await waitFor(() => expect(screen.getByText('migrations are not allowed here')).toBeVisible())
+    await expect(screen.queryByText(/^Migrating/)).toBeNull()
+  },
+}
+
+export const NotAllowed: Story = {
+  parameters: { app: { denied: ['create virtualmachineinstancemigrations'] } },
+  async play({ canvas }) {
+    await row(canvas, /mail/)
+    await new Promise((r) => setTimeout(r, 100))
+    for (const button of canvas.getAllByRole('button', { name: /^Migrate/ })) await expect(button).toBeDisabled()
+  },
+}
+
 /** Not read yet is not the same as none. */
 export const Loading: Story = {
   parameters: { app: { gateway: { 'watch virtualmachineinstances': never } } },
