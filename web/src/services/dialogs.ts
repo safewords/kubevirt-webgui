@@ -75,10 +75,10 @@ export interface Toast {
 
 export const toastState = reactive({ toasts: [] as Toast[] })
 
-const timers = new Map<number, { timer: ReturnType<typeof setTimeout>; timeout: number }>()
+const timers = new Map<number, { timer: ReturnType<typeof setTimeout>; timeout: number; holds: number }>()
 
 function countDown(id: number, timeout: number) {
-  timers.set(id, { timeout, timer: setTimeout(() => dismissToast(id), timeout) })
+  timers.set(id, { timeout, holds: 0, timer: setTimeout(() => dismissToast(id), timeout) })
 }
 
 export function toast(kind: ToastKind, title: string, message?: string, taskId?: string, timeout = kind === 'error' ? 9000 : 4500) {
@@ -92,7 +92,9 @@ export function holdToast(id: number, held: boolean) {
   const running = timers.get(id)
   if (!running) return
   clearTimeout(running.timer)
-  if (!held) countDown(id, running.timeout)
+  // The pointer and the focus hold it separately.
+  running.holds += held ? 1 : -1
+  if (running.holds <= 0) countDown(id, running.timeout)
 }
 
 export function dismissToast(id: number) {
