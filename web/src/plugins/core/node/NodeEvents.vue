@@ -42,7 +42,7 @@ const timestamp = (e: KObject) => Date.parse(e.lastTimestamp ?? e.series?.lastOb
 const columns: Column<KObject>[] = [
   { key: 'time', label: 'Last seen', value: timestamp },
   { key: 'type', label: 'Type', value: (e) => e.type },
-  { key: 'object', label: 'Object', value: (e) => `${e.involvedObject?.kind}/${e.involvedObject?.namespace ? `${e.involvedObject.namespace}/` : ''}${e.involvedObject?.name}` },
+  { key: 'object', label: 'Object', value: (e) => [e.involvedObject?.kind, e.involvedObject?.namespace, e.involvedObject?.name].filter(Boolean).join('/') || undefined },
   { key: 'reason', label: 'Reason', value: (e) => e.reason },
   { key: 'message', label: 'Message', value: (e) => e.message },
   { key: 'count', label: 'Count', align: 'right', value: (e) => e.count ?? e.series?.count ?? 1 },
@@ -59,14 +59,14 @@ const columns: Column<KObject>[] = [
       :rows="rows"
       :row-key="(e) => e.metadata.uid"
       filterable
-      :loading="!events.synced.value"
+      :loading="scope === undefined || !events.synced.value"
       :default-sort="{ key: 'time', dir: 'desc' }"
       empty-text="No recent events for this node (Kubernetes keeps them for about an hour)"
     >
       <template #toolbar>
         <label class="flex items-center gap-1.5"><input v-model="includeGuests" type="checkbox" class="accent-[var(--accent)]" /> Include guests on this node</label>
       </template>
-      <template #cell-time="{ value }"><span class="tabular-nums" :title="dateTime(value as number)">{{ age(value as number) }} ago</span></template>
+      <template #cell-time="{ value }"><span class="tabular-nums" :title="dateTime(value as number)">{{ value ? `${age(value as number)} ago` : '—' }}</span></template>
       <template #cell-type="{ value }"><span :class="value === 'Warning' ? 'text-warn' : 'text-fg-muted'">{{ value }}</span></template>
       <template #cell-object="{ value }"><span class="text-fg-muted">{{ value ?? '—' }}</span></template>
       <template #cell-message="{ value }"><span class="block max-w-[640px] truncate" :title="value as string">{{ value }}</span></template>

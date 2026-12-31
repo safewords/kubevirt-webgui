@@ -28,12 +28,31 @@ export const Default: Story = {
   },
 }
 
+/** Before the server has said whose events this person may list. */
+export const PermissionsUnknown: Story = {
+  parameters: { app: { gateway: { 'access.review': never } } },
+  async play({ canvas }) {
+    await expect(await canvas.findByText('Loading…')).toBeVisible()
+  },
+}
+
 /** Without the right to list everywhere, the namespaces they can reach are read one by one. */
 export const OwnNamespacesOnly: Story = {
   parameters: { app: { gateway: { 'access.review': ({ params }: any) => params.checks.map((c: any) => ({ allowed: c.resource !== 'events' || !!c.namespace })) } } },
   async play({ canvas }) {
     await expect(await row(canvas, /web-1/)).toBeVisible()
     await expect(calls('watch').filter((c) => c.resource === 'events').every((c) => c.namespace)).toBe(true)
+  },
+}
+
+/** An event may leave out nearly everything. */
+export const BareEvent: Story = {
+  parameters: { app: { objects: () => [...usualObjects(), { ...event('bare', { kind: 'Node', name: 'heron' }), metadata: { name: 'bare', namespace: 'default', uid: 'bare' }, involvedObject: undefined, source: undefined, reportingInstance: 'heron', lastTimestamp: undefined, firstTimestamp: undefined, count: undefined, reason: 'Odd' }] } },
+  async play({ canvas }) {
+    const odd = await row(canvas, /Odd/)
+    await expect(odd).not.toHaveTextContent('undefined')
+    await expect(odd).not.toHaveTextContent('— ago')
+    await expect(odd.querySelectorAll('td')[0]).toHaveTextContent(/^—$/)
   },
 }
 
