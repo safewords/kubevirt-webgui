@@ -92,6 +92,30 @@ export const Yaml: Story = {
   },
 }
 
+/** Seen from one VM: those that select its pod, by whatever they select it. */
+export const OfOneVm: Story = {
+  args: ofVm('web-1'),
+  parameters: {
+    app: {
+      objects: () => [
+        ...namespaceObjects().filter((o) => o.kind !== 'VirtualMachine' || o.metadata.name !== 'web-1'),
+        vm('web-1', { spec: { template: { metadata: { labels: { tier: 'front' } } } } }),
+        networkPolicy('everything', { podSelector: {} }),
+        networkPolicy('front', { podSelector: { matchLabels: { tier: 'front' } } }),
+        networkPolicy('two-of-them', { podSelector: { matchExpressions: [{ key: 'vm.kubevirt.io/name', operator: 'In', values: ['web-1', 'database'] }] } }),
+        networkPolicy('all-but-web', { podSelector: { matchLabels: { 'kubevirt.io': 'virt-launcher' }, matchExpressions: [{ key: 'vm.kubevirt.io/name', operator: 'NotIn', values: ['web-1'] }] } }),
+        networkPolicy('only-some-label', { podSelector: { matchExpressions: [{ key: 'app', operator: 'Exists' }] } }),
+      ],
+    },
+  },
+  async play({ canvas }) {
+    await canvas.findByText('allow-web')
+    await expect(canvas.getByText(/that apply to web-1/)).toBeVisible()
+    const shown = canvas.getAllByRole<HTMLTableRowElement>('row').slice(1).map((row) => row.cells[4].textContent)
+    await expect(shown.sort()).toEqual(['allow-web', 'everything', 'front', 'fw-vms-default-drop-in', 'two-of-them'])
+  },
+}
+
 export const DropForOneVm: Story = {
   args: ofVm('web-1'),
   parameters: { app: { objects: usualObjects } },

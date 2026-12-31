@@ -31,12 +31,7 @@ interface Row {
 const vms = computed(() => inv.vms.filter((v) => v.metadata.namespace === namespace.value))
 /** The pod's own labels decide, so a policy that names several VMs, or a label of this one, counts. */
 const applies = (policy: KObject, vm: KObject | null, name: string) => selects(policy.spec?.podSelector, launcherLabels(vm, name))
-const mine = computed(() =>
-  policies.items.value.filter((policy) => {
-    const labels = policy.spec?.podSelector?.matchLabels ?? {}
-    return !props.vm || !Object.keys(labels).length || labels['kubevirt.io'] === 'virt-launcher' || labels['vm.kubevirt.io/name'] === props.vm || labels['kubevirt.io/vm'] === props.vm
-  }),
-)
+const mine = computed(() => policies.items.value.filter((policy) => !props.vm || applies(policy, props.ctx.object, props.vm)))
 
 // Each rule of each policy as a row, the way a Proxmox firewall lists rules.
 const rows = computed<Row[]>(() =>
