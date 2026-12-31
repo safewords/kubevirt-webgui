@@ -9,7 +9,8 @@ import { openDialog } from '@/services/dialogs'
 import DataTable, { type Column } from '@/components/ui/DataTable.vue'
 import Notice from '@/components/ui/Notice.vue'
 import { bytes, quantity } from '@/util/format'
-import { useClusterWatch, useScopedWatch } from './helpers'
+import { plural, useClusterWatch, useScopedWatch } from './helpers'
+import LoadState from './LoadState.vue'
 import YamlDialog from './YamlDialog.vue'
 
 defineProps<{ ctx: ObjectContext }>()
@@ -23,6 +24,8 @@ const clusterPrefs = useClusterWatch(() => cluster.versionFor(G, 'virtualmachine
 const nsPrefs = useScopedWatch(() => cluster.versionFor(G, 'virtualmachinepreferences'), G, 'virtualmachinepreferences')
 
 const types = computed(() => [...clusterTypes.items.value, ...nsTypes.items.value])
+const typesLoading = computed(() => clusterTypes.loading.value || nsTypes.loading.value)
+const prefsLoading = computed(() => clusterPrefs.loading.value || nsPrefs.loading.value)
 const prefs = computed(() => [...clusterPrefs.items.value, ...nsPrefs.items.value])
 const vendorFilter = ref('')
 const vendors = computed(() => [...new Set([...types.value, ...prefs.value].map((o) => o.metadata.labels?.[`${G}/vendor`] ?? 'custom'))].sort())
@@ -45,8 +48,8 @@ function features(t: KObject): string[] {
   if (t.spec?.cpu?.isolateEmulatorThread) out.push('isolated emulator')
   if (t.spec?.cpu?.numa) out.push('NUMA')
   if (t.spec?.memory?.hugepages) out.push(`hugepages ${t.spec.memory.hugepages.pageSize}`)
-  if (t.spec?.gpus?.length) out.push(`${t.spec.gpus.length} GPU`)
-  if (t.spec?.hostDevices?.length) out.push(`${t.spec.hostDevices.length} host device`)
+  if (t.spec?.gpus?.length) out.push(plural(t.spec.gpus.length, 'GPU'))
+  if (t.spec?.hostDevices?.length) out.push(plural(t.spec.hostDevices.length, 'host device'))
   if (t.spec?.memory?.overcommitPercent) out.push(`overcommit ${t.spec.memory.overcommitPercent}%`)
   return out
 }
@@ -74,12 +77,12 @@ function show(object: KObject) {
     <Notice v-if="!cluster.has(G)" kind="info">This cluster does not serve instance types ({{ G }}).</Notice>
     <template v-else>
       <p class="text-fg-muted">
-        An <strong>instance type</strong> fixes a VM's CPU and memory (like a cloud flavor); a <strong>preference</strong> supplies OS-appropriate defaults — disk bus, NIC model, firmware.
-        VMs that reference them pick up changes when restarted. Double-click a row for its definition.
+        An <strong>instance type</strong> fixes a VM's CPU and memory, like a cloud flavor. A <strong>preference</strong> supplies defaults that suit an operating system: disk bus, NIC model, firmware.
+        VMs that reference them pick up changes when restarted. Click a name for its definition.
       </p>
-      <div class="flex items-center gap-2">
-        <button class="btn btn-sm" :class="tab === 'instancetypes' ? 'bg-surface-3' : 'btn-ghost'" @click="tab = 'instancetypes'"><Fa :icon="faCubes" /> Instance types <span class="chip">{{ types.length }}</span></button>
-        <button class="btn btn-sm" :class="tab === 'preferences' ? 'bg-surface-3' : 'btn-ghost'" @click="tab = 'preferences'"><Fa :icon="faSliders" /> Preferences <span class="chip">{{ prefs.length }}</span></button>
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" class="btn btn-sm" :class="tab === 'instancetypes' ? 'bg-surface-3' : 'btn-ghost'" :aria-pressed="tab === 'instancetypes'" @click="tab = 'instancetypes'"><Fa :icon="faCubes" /> Instance types <span class="chip">{{ types.length }}</span></button>
+        <button type="button" class="btn btn-sm" :class="tab === 'preferences' ? 'bg-surface-3' : 'btn-ghost'" :aria-pressed="tab === 'preferences'" @click="tab = 'preferences'"><Fa :icon="faSliders" /> Preferences <span class="chip">{{ prefs.length }}</span></button>
         <label class="ml-auto flex items-center gap-2 text-fg-muted">
           Vendor
           <select v-model="vendorFilter" class="input w-44">
@@ -88,29 +91,27 @@ function show(object: KObject) {
           </select>
         </label>
       </div>
-      <Notice v-if="(tab === 'instancetypes' ? clusterTypes : clusterPrefs).error.value" kind="warning">{{ (tab === 'instancetypes' ? clusterTypes : clusterPrefs).error.value?.message }}</Notice>
-      <DataTable
-        v-if="tab === 'instancetypes'"
-        :columns="typeColumns"
-        :rows="types.filter(byVendor)"
-        :row-key="(t) => t.metadata.uid"
-        filterable
-        :default-sort="{ key: 'name', dir: 'asc' }"
-        empty-text="No instance types"
-        @activate="show"
-      >
-        <template #cell-name="{ value }"><span class="mono font-medium">{{ value }}</span></template>
-        <template #cell-memory="{ value }">{{ bytes(value as number) }}</template>
-        <template #cell-features="{ row }">
-          <span v-for="f in features(row)" :key="f" class="chip mr-1">{{ f }}</span>
-        </template>
-        <template #cell-description="{ value }"><span class="text-fg-muted">{{ value }}</span></template>
-      </DataTable>
-      <DataTable v-else :columns="prefColumns" :rows="prefs.filter(byVendor)" :row-key="(p) => p.metadata.uid" filterable :default-sort="{ key: 'name', dir: 'asc' }" empty-text="No preferences" @activate="show">
-        <template #cell-name="{ value }"><span class="mono font-medium">{{ value }}</span></template>
-        <template #cell-reqCpu="{ value }">{{ value || '—' }}</template>
-        <template #cell-reqMem="{ value }">{{ value ? bytes(value as number) : '—' }}</template>
-      </DataTable>
+      <template v-if="tab === 'instancetypes'">
+        <LoadState what="the cluster’s instance types" :from="clusterTypes" />
+        <LoadState what="the instance types of the namespaces" :from="nsTypes" />
+        <DataTable v-if="types.length || !(clusterTypes.missing.value || nsTypes.missing.value)" label="Instance types" :columns="typeColumns" :rows="types.filter(byVendor)" :row-key="(t) => t.metadata.uid" filterable filter-placeholder="Filter instance types" :default-sort="{ key: 'name', dir: 'asc' }" :loading="typesLoading" :empty-text="types.length ? 'No instance types from this vendor' : 'No instance types'" @activate="show">
+          <template #cell-name="{ value }"><span class="mono font-medium">{{ value }}</span></template>
+          <template #cell-memory="{ value }">{{ bytes(value as number) }}</template>
+          <template #cell-features="{ row }">
+            <span v-for="f in features(row)" :key="f" class="chip mr-1">{{ f }}</span>
+          </template>
+          <template #cell-description="{ value }"><span class="text-fg-muted">{{ value }}</span></template>
+        </DataTable>
+      </template>
+      <template v-else>
+        <LoadState what="the cluster’s preferences" :from="clusterPrefs" />
+        <LoadState what="the preferences of the namespaces" :from="nsPrefs" />
+        <DataTable v-if="prefs.length || !(clusterPrefs.missing.value || nsPrefs.missing.value)" label="Preferences" :columns="prefColumns" :rows="prefs.filter(byVendor)" :row-key="(p) => p.metadata.uid" filterable filter-placeholder="Filter preferences" :default-sort="{ key: 'name', dir: 'asc' }" :loading="prefsLoading" :empty-text="prefs.length ? 'No preferences from this vendor' : 'No preferences'" @activate="show">
+          <template #cell-name="{ value }"><span class="mono font-medium">{{ value }}</span></template>
+          <template #cell-reqCpu="{ value }">{{ value || '—' }}</template>
+          <template #cell-reqMem="{ value }">{{ value ? bytes(value as number) : '—' }}</template>
+        </DataTable>
+      </template>
     </template>
   </div>
 </template>
