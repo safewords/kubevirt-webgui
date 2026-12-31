@@ -44,7 +44,13 @@ const vms = computed(() => [...new Set([...(props.vm ? [props.vm] : []), ...inv.
 const target = ref<string>(props.vm ?? '')
 const direction = ref<'in' | 'out'>('in')
 const comment = ref('')
-const name = ref(toDnsLabel(`fw-${props.vm ?? 'vms'}-in-${randomSuffix(4)}`))
+const suffix = randomSuffix(4)
+const typedName = ref<string | null>(null)
+/** Says what the rule is for until someone names it. The end that makes it unique is never cut off. */
+const name = computed({
+  get: () => typedName.value ?? `${toDnsLabel(`fw-${target.value || 'vms'}`).slice(0, 53).replace(/-+$/, '')}-${direction.value}-${suffix}`,
+  set: (value) => (typedName.value = value),
+})
 const peers = reactive<Peer[]>([newPeer('any')])
 const ports = reactive<Port[]>([{ protocol: 'TCP', port: '22' }])
 const busy = ref(false)

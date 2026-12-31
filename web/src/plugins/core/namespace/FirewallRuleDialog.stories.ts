@@ -182,6 +182,28 @@ export const AnyAndOthers: Story = {
 }
 
 const LONG = 'a-machine-whose-name-uses-all-of-the-sixty-three-letters-allowe'
+/** Until someone types one, the name follows what the rule does, and stays unique. */
+export const Name: Story = {
+  args: { vm: LONG },
+  parameters: { app: { objects: () => [...usualObjects(), vm(LONG)] } },
+  async play() {
+    const form = await open()
+    const name = form.getByLabelText('Rule name') as HTMLInputElement
+    await expect(name.value).toMatch(/^fw-a-machine-.*-in-[a-z0-9]{4}$/)
+    await userEvent.selectOptions(form.getByLabelText('Direction'), 'OUT (egress)')
+    await waitFor(() => expect(name.value).toMatch(/-out-[a-z0-9]{4}$/))
+    await expect(name.value.length).toBeLessThan(64)
+    await form.findByRole('option', { name: 'VM web-1' })
+    await userEvent.selectOptions(form.getByLabelText('Applies to'), 'VM web-1')
+    await waitFor(() => expect(name.value).toMatch(/^fw-web-1-out-[a-z0-9]{4}$/))
+    await set(form, 'Rule name', 'Mine')
+    await expect(form.getByText(/the name takes lowercase letters/)).toBeVisible()
+    await set(form, 'Rule name', 'mine')
+    await userEvent.selectOptions(form.getByLabelText('Direction'), 'IN (ingress)')
+    await expect(name).toHaveValue('mine')
+  },
+}
+
 export const Refused: Story = {
   parameters: { app: { gateway: { 'resource.create': fail(422, 'Invalid', 'NetworkPolicy.networking.k8s.io is invalid: no') } } },
   async play() {
