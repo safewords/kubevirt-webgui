@@ -56,3 +56,6 @@ export const migration = (name: string, rest: object = {}, created?: string) =>
   object('kubevirt.io/v1', 'VirtualMachineInstanceMigration', name, { spec: { vmiName: 'web-1' }, status: { phase: 'Succeeded' }, ...rest }, created)
 
 export const attachment = (name: string) => object('k8s.cni.cncf.io/v1', 'NetworkAttachmentDefinition', name, { spec: { config: '{}' } })
+
+/** `afterEach` of a panel that can have nothing to focus: in the app, what is around it takes the keyboard to scroll. */
+export const scrollable = ({ canvasElement }: { canvasElement: HTMLElement }) => void (canvasElement.querySelector('main')!.tabIndex = 0)
