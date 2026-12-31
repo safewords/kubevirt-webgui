@@ -6,11 +6,18 @@ import { cpuModel as anyNode } from './cluster.mjs'
 
 // The untagged image is for amd64 only; one tagged with a KubeVirt version is for every architecture.
 export const CIRROS = 'quay.io/kubevirt/cirros-container-disk-demo:v1.10.0'
-export const FEDORA = 'quay.io/containerdisks/fedora:latest'
+
+/**
+ * A Fedora guest, for `vmManifest` and `createVm`. Under software emulation one
+ * core boots it too slowly: its systemd stops waiting for the disks, and
+ * cloud-init never runs. `E2E_FEDORA_CORES=4` gets it there.
+ */
+export const FEDORA = { image: 'quay.io/containerdisks/fedora:latest', cores: Number(process.env.E2E_FEDORA_CORES ?? 1) }
 
 export function vmManifest(namespace, name, options = {}) {
   const {
     image = CIRROS,
+    cores = 1,
     memory = '256Mi',
     running = false,
     cloudInit = null,
@@ -38,7 +45,7 @@ export function vmManifest(namespace, name, options = {}) {
         metadata: { labels: { 'kubevirt.io/vm': name } },
         spec: {
           domain: {
-            cpu: { cores: 1, model: cpuModel },
+            cpu: { cores, model: cpuModel },
             memory: { guest: memory },
             devices: {
               disks: [...disks, ...extraDisks],

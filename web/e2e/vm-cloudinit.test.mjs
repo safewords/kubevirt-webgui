@@ -17,7 +17,7 @@ const PASSWORD = 'E2e-pass-4821'
 before(async () => {
   gw = await Gateway.connect()
   ns = await testNamespace(gw, 'vm')
-  await createVm(gw, ns.name, NAME, { image: FEDORA, memory: '1536Mi', cloudInit: '#cloud-config\n' })
+  await createVm(gw, ns.name, NAME, { ...FEDORA, memory: '1536Mi', cloudInit: '#cloud-config\n' })
   gui = await openGui()
   await gui.login()
 })
@@ -79,7 +79,7 @@ test('raw user data round-trips and applies after a restart', { timeout: 15 * 60
   const raw = `#cloud-config\nuser: ${USER}\npassword: ${PASSWORD}\nchpasswd:\n  expire: false\nhostname: e2e-raw\nfqdn: e2e-raw\nwrite_files:\n  - path: /etc/e2e-marker\n    content: written-by-raw-user-data\n`
   const editor = page.locator('main .cm-content').first()
   await editor.click()
-  await page.keyboard.press('Control+A')
+  await page.keyboard.press('ControlOrMeta+A')
   await page.keyboard.insertText(raw)
   await page.getByRole('button', { name: 'Save' }).click()
   await waitFor('raw user data saved', async () => (await userDataOf()) === raw)

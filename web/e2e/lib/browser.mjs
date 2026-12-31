@@ -6,6 +6,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { artifacts, base, browserPath, headed, token } from './env.mjs'
+import { pick } from './forms.mjs'
 
 export async function openGui({ viewport = { width: 1600, height: 1000 } } = {}) {
   if (!browserPath) throw new Error('no Chromium-family browser found; set E2E_BROWSER')
@@ -42,10 +43,8 @@ export async function openGui({ viewport = { width: 1600, height: 1000 } } = {})
       await page.getByRole('button', { name: text, exact: false }).first().click()
     },
     /** Open a header dropdown (`More`, `Console`, the split `Shutdown` arrow) and pick an item. */
-    async menu(menuTitle, item) {
-      if (menuTitle === 'power') await page.locator('button[data-split-toggle]').first().click()
-      else await page.getByRole('button', { name: menuTitle, exact: true }).first().click()
-      await page.getByRole('button', { name: item, exact: false }).last().click()
+    menu(menuTitle, item) {
+      return pick(menuTitle === 'power' ? page.locator('button[data-split-toggle]').first() : page.getByRole('button', { name: menuTitle, exact: true }).first(), item)
     },
     /** Confirm the confirmation dialog, typing the name when it asks. */
     async confirm(typeToConfirm) {

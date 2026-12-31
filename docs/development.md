@@ -118,6 +118,7 @@ node --test e2e/vm-power.test.mjs                     # one suite
 | `E2E_AVOID_NODES` | — | nodes no test workload may run on, comma-separated |
 | `E2E_STORAGE_CLASS` | the default class | the class for test disks; it must offer Block volumes |
 | `E2E_CPU_MODEL` | `Westmere`, on arm64 `host-passthrough` | a CPU model all those nodes have |
+| `E2E_FEDORA_CORES` | `1` | cores of the Fedora guests; `4` where KubeVirt emulates the CPU |
 | `E2E_KUBE_CONTEXT` | — | the kubectl context `upload` reads the server's log with |
 | `E2E_USB_DEVICE` | — | the USBDevice `usb` attaches; without it the suite is skipped |
 | `E2E_PROXMOX_HOST`, `E2E_PROXMOX_VM_HOST`, `E2E_PROXMOX_VM_NODE` | — | see `proxmox-import`; without them the suite is skipped |

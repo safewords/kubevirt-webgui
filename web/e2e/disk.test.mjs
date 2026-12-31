@@ -126,9 +126,9 @@ test('An import that keeps failing says why, on the disk and in its task', { tim
   // The Disk screen names the failing pod and the reason while CDI retries.
   await page.waitForURL(new RegExp(`/n/disk/${ns.name}/${BROKEN}`), { timeout: 20_000 })
   await closeDialogs(page)
-  const title = page.getByText(/CDI's pod keeps failing/)
-  await title.waitFor({ timeout: 5 * 60_000 })
-  const notice = page.locator('div.rounded-md.border', { has: title }).first()
+  // In the panel: the task list below can have such a line too.
+  const notice = page.locator('main div.rounded-md.border', { hasText: /CDI's pod keeps failing/ }).first()
+  await notice.waitFor({ timeout: 5 * 60_000 })
   const text = await waitFor('the reason on the disk screen', async () => {
     const t = await notice.innerText()
     return /404|not found/i.test(t) && t

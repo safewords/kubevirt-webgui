@@ -20,7 +20,7 @@ test('power actions from the GUI', { timeout: 40 * 60_000 }, async (t) => {
   const vm = () => get(gw, { ...VM, namespace: ns.name, name })
 
   try {
-    await createVm(gw, ns.name, name, { image: FEDORA, memory: '1Gi' })
+    await createVm(gw, ns.name, name, { ...FEDORA, memory: '1Gi' })
     // A long grace period, so a shutdown that finishes quickly was graceful.
     await gw.call('resource.patch', { ...VM, namespace: ns.name, name, patch: { spec: { template: { spec: { terminationGracePeriodSeconds: GRACE_SECONDS } } } } })
     await gui.login()

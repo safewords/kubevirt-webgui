@@ -90,25 +90,61 @@ export async function serialConsole(gw, ns, name, { ms = 5000, send = [], sendDe
   return Buffer.concat(chunks).toString('utf8')
 }
 
+/** Terminal control sequences, which a shell prints around its prompt. */
+const CONTROL = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?!]*[a-zA-Z]|\x1b[78]|\r/g
+
 /**
- * Log in on a CirrOS serial console and run `command`, returning the output.
- * CirrOS prints its login prompt on the serial console; the default password is
- * `gocubsgo`.
+ * Log in on a serial console and run `command`, returning the output. Each
+ * line is typed when the guest asks for it, so a slow guest is only slow. The
+ * defaults are those of CirrOS.
  */
 export async function cirrosRun(gw, ns, name, command, { user = 'cirros', password = 'gocubsgo', timeoutMs = 4 * 60_000 } = {}) {
-  const marker = `__E2E_${Math.random().toString(36).slice(2, 8)}__`
   let last = ''
-  return waitFor(`the CirrOS console of ${ns}/${name} to answer`, async () => {
-    const out = await serialConsole(gw, ns, name, {
-      send: ['\n', `${user}\n`, `${password}\n`, `echo ${marker}; ${command}; echo ${marker}\n`, 'exit\n'],
-      sendDelayMs: 2500,
-      ms: 3000,
-    })
-    last = out
-    const parts = out.split(marker)
-    // The echoed command line contains the marker too; the output sits between the last two.
-    return parts.length >= 4 ? parts[parts.length - 2] : null
-  }, { timeoutMs, intervalMs: 5000 }).catch((e) => {
+  const attempt = async () => {
+    const marker = `__E2E_${Math.random().toString(36).slice(2, 8)}__`
+    const { path } = await gw.call('console.ticket', { namespace: ns, name, kind: 'serial' })
+    const socket = gw.socket(path)
+    socket.binaryType = 'arraybuffer'
+    let seen = ''
+    let from = 0
+    socket.onmessage = (e) => (last = seen += Buffer.from(e.data).toString('utf8'))
+    const type = (line) => {
+      from = seen.length
+      socket.send(new TextEncoder().encode(`${line}\n`))
+    }
+    /** What came since the last line typed, once it matches; null when it does not in time. */
+    const expect = async (pattern, ms = 45_000) => {
+      for (const until = Date.now() + ms; Date.now() < until; await new Promise((r) => setTimeout(r, 200))) {
+        const text = seen.slice(from).replace(CONTROL, '')
+        if (pattern.test(text)) return text
+      }
+      return null
+    }
+    try {
+      await new Promise((resolve, reject) => {
+        socket.onopen = resolve
+        socket.onerror = () => reject(new Error('the serial console did not open'))
+      })
+      type('')
+      const prompt = await expect(/login: *$|[$#] *$/, 15_000)
+      if (!prompt) return null
+      if (/login: *$/.test(prompt)) {
+        type(user)
+        if (!(await expect(/[Pp]assword: *$/))) return null
+        type(password)
+        if (!/[$#] *$/.test((await expect(/[$#] *$|incorrect/)) ?? '')) return null
+      }
+      type(`echo ${marker}; ${command}; echo ${marker}`)
+      // The output is between the two markers that have a line to themselves; the command line that is echoed has others.
+      const output = (await expect(new RegExp(`\\n${marker}\\n[^]*${marker}\\n`)))?.split(`\n${marker}\n`)[1].split(marker)[0]
+      type('exit')
+      await new Promise((r) => setTimeout(r, 1000))
+      return output ?? null
+    } finally {
+      socket.close()
+    }
+  }
+  return waitFor(`the console of ${ns}/${name} to answer`, attempt, { timeoutMs, intervalMs: 5000 }).catch((e) => {
     throw new Error(`${e.message}\n--- console ---\n${last.slice(-1500)}`)
   })
 }

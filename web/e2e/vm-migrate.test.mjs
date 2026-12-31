@@ -68,8 +68,9 @@ test('migrate to a chosen node', { skip, timeout: 15 * 60_000 }, () => capture(g
 
 test('a migration of a VM with gigabytes of memory in use reports live progress, in the task and on the Migrations tab', { skip, timeout: 25 * 60_000 }, () => capture(gui, 'migrate-progress', async () => {
   // virt-handler samples a migration every five seconds, so it has to last
-  // longer than that: 3 GiB of random data in guest memory is half a minute
-  // on a 1 GbE migration network.
+  // longer than that: 3 GiB of data in guest memory is half a minute on a
+  // 1 GbE migration network. Only empty pages are skipped, so one random block
+  // repeated does, and even an emulated guest writes it quickly.
   await createVm(gw, ns.name, SLOW, { start: true, memory: '4Gi' })
   let vmi = await waitRunning(gw, ns.name, SLOW)
   if (!vmNodes.includes(vmi.status.nodeName)) {
@@ -78,7 +79,7 @@ test('a migration of a VM with gigabytes of memory in use reports live progress,
   }
   const target = vmNodes.find((n) => n !== vmi.status.nodeName)
   // Detached from the console session, which would otherwise take it down on logout.
-  const started = await cirrosRun(gw, ns.name, SLOW, "sudo sh -c 'mount -t tmpfs -o size=3300m none /mnt && setsid nohup dd if=/dev/urandom of=/mnt/fill bs=1M count=3000 >/dev/null 2>&1 < /dev/null &' && echo FILLING", { timeoutMs: 6 * 60_000 })
+  const started = await cirrosRun(gw, ns.name, SLOW, "sudo sh -c 'mount -t tmpfs -o size=3300m none /mnt && dd if=/dev/urandom of=/mnt/seed bs=1M count=16 && setsid nohup sh -c \"for i in \\$(seq 188); do cat /mnt/seed; done > /mnt/fill\" >/dev/null 2>&1 < /dev/null &' && echo FILLING", { timeoutMs: 6 * 60_000 })
   assert.match(started, /FILLING/, started)
   await waitFor('3 GiB of guest memory filled', async () => {
     const size = await cirrosRun(gw, ns.name, SLOW, "stat -c 'SIZE=%s' /mnt/fill", { timeoutMs: 3 * 60_000 })

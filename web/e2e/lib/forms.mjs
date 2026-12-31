@@ -59,11 +59,14 @@ export async function createMenu(page, item) {
   await header.getByRole('button', { name: item, exact: true }).click()
 }
 
-/** The object header's dropdown (`More`, `Console`) → an item. */
-export async function headerMenu(page, menu, item) {
-  await page.getByRole('button', { name: menu, exact: true }).first().click()
-  await page.getByRole('button', { name: item, exact: false }).last().click()
+/** Open a menu by its button and pick an item in it: a task in the list below can have the same name. */
+export async function pick(toggle, item) {
+  await toggle.click()
+  await toggle.locator('xpath=following-sibling::div').getByRole('button', { name: item }).first().click()
 }
+
+/** The object header's dropdown (`More`, `Console`) → an item. */
+export const headerMenu = (page, menu, item) => pick(page.getByRole('button', { name: menu, exact: true }).first(), item)
 
 /** A header action button (primary group) by its title. */
 export function headerAction(page, title) {
