@@ -97,6 +97,39 @@ export const Change: Story = {
   },
 }
 
+/** The rest of the fields, each written where KubeVirt looks for it. */
+export const EveryField: Story = {
+  async play({ canvas }) {
+    await waitFor(() => expect(canvas.getByLabelText('Auto-converge')).toBeEnabled())
+    const type = async (label: string, text: string) => {
+      await userEvent.clear(canvas.getByLabelText(label))
+      if (text) await userEvent.type(canvas.getByLabelText(label), text)
+    }
+    await type('Parallel migrations (cluster)', '')
+    await type('Parallel outbound per node', '4')
+    await type('Completion timeout per GiB (s)', '800')
+    await type('Memory overcommit (%)', '150')
+    await type('Persistent state storage class', 'archive')
+    await type('Batch eviction interval', '2m0s')
+    await userEvent.selectOptions(canvas.getByLabelText('Auto-converge'), 'default (off)')
+    await userEvent.selectOptions(canvas.getByLabelText('VM rollout strategy'), 'Stage: changes apply on restart')
+    await press('Save')
+    await waitFor(() => expect(patches()).toEqual([
+      {
+        spec: {
+          configuration: {
+            migrations: { parallelMigrationsPerCluster: null, parallelOutboundMigrationsPerNode: 4, completionTimeoutPerGiB: 800, allowAutoConverge: null },
+            developerConfiguration: { memoryOvercommit: 150 },
+            vmRolloutStrategy: 'Stage',
+            vmStateStorageClass: 'archive',
+          },
+          workloadUpdateStrategy: { batchEvictionInterval: '2m0s' },
+        },
+      },
+    ]))
+  },
+}
+
 /** An older version of KubeVirt kept the machine type elsewhere: emptied here, it must not come back. */
 export const ClearMachineType: Story = {
   async play({ canvas }) {

@@ -44,7 +44,7 @@ function parse(): KObject {
   if (!parsed || typeof parsed !== 'object' || !parsed.metadata?.name) throw new Error('the document needs metadata.name')
   if (props.mode === 'edit') {
     const { kind, metadata } = props.object as KObject
-    if (parsed.metadata.name !== metadata.name || (parsed.metadata.namespace ?? metadata.namespace) !== metadata.namespace || (parsed.kind ?? kind) !== kind)
+    if (parsed.metadata.name !== metadata.name || (parsed.metadata.namespace ?? metadata.namespace) !== metadata.namespace || parsed.kind !== kind)
       throw new Error(`this edits ${metadata.name}; its kind, name and namespace cannot change. Create a new object instead.`)
   }
   return parsed
@@ -70,7 +70,7 @@ async function submit(dryRun: boolean) {
     if (dryRun) {
       accepted.value = checked
     } else {
-      toast('success', props.mode === 'create' ? 'Created' : 'Saved', `${body.kind ?? 'Object'} ${body.metadata.name}`)
+      toast('success', props.mode === 'create' ? 'Created' : 'Saved', `${saved.kind} ${body.metadata.name}`)
       emit('close', saved)
     }
   } catch (e) {

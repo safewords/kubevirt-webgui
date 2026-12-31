@@ -10,7 +10,7 @@ import { useSession } from '@/stores/session'
 import { confirm, openDialog, run } from '@/services/dialogs'
 import DataTable, { type Column } from '@/components/ui/DataTable.vue'
 import { age } from '@/util/format'
-import { isMe, useClusterWatch, useScopedWatch, type Subject } from '../helpers'
+import { createdAt, isMe, useClusterWatch, useScopedWatch, type Subject } from '../helpers'
 import LoadState from '../LoadState.vue'
 import RoleBindingDialog from './RoleBindingDialog.vue'
 import YamlDialog from '../YamlDialog.vue'
@@ -50,8 +50,8 @@ const rows = computed<Row[]>(() =>
       uid: b.metadata.uid,
       object: b,
       scope: b.metadata.namespace ?? 'cluster-wide',
-      role: b.roleRef?.name ?? '',
-      roleKind: b.roleRef?.kind ?? '',
+      role: b.roleRef.name,
+      roleKind: b.roleRef.kind,
       subjects: b.subjects ?? [],
       name: b.metadata.name,
       created: b.metadata.creationTimestamp,
@@ -65,7 +65,7 @@ const columns: Column<Row>[] = [
   { key: 'subjects', label: 'Subjects', value: (r) => r.subjects.map((s) => `${s.kind} ${s.namespace ? `${s.namespace}:` : ''}${s.name}`).join(', ') },
   { key: 'role', label: 'Role', value: (r) => r.role },
   { key: 'name', label: 'Binding' },
-  { key: 'created', label: 'Age', value: (r) => (r.created ? Date.parse(r.created) : 0) },
+  { key: 'created', label: 'Age', value: (r) => createdAt(r.object) },
   { key: 'actions', label: 'Actions', sortable: false, value: () => '' },
 ]
 

@@ -59,7 +59,7 @@ const ready = (p: KObject) => {
 }
 const podColumns: Column<KObject>[] = [
   { key: 'node', label: 'Node', value: (p) => p.spec?.nodeName ?? '' },
-  { key: 'component', label: 'Component', value: (p) => `${p.metadata.labels?.app ?? ''} ${p.metadata.labels?.component ?? ''}`.trim() },
+  { key: 'component', label: 'Component', value: (p) => `${p.metadata.labels!.app} ${p.metadata.labels?.component ?? ''}`.trim() },
   { key: 'ready', label: 'Ready', value: ready },
   { key: 'phase', label: 'Phase', value: (p) => p.status?.phase ?? '' },
   { key: 'restarts', label: 'Restarts', align: 'right', value: restarts },

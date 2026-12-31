@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
-import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
 import { defineComponent, h, onBeforeUnmount } from 'vue'
 import { ceph, cephOsds, cephStatus, degradedStatus, GiB, osd, osdDetail, promOsd, smart } from '@/test/fixtures/ceph'
 import { press, says } from '@/test/fixtures/datacenter'
@@ -95,6 +95,18 @@ export const Reweight: Story = {
     await press('Reweight osd.0 from 1 to 0.75')
     await waitFor(() => expect(calls('ceph.osd.action')).toEqual([{ id: 0, action: 'reweight', weight: 0.75 }]))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled(), { timeout: 5000 })
+  },
+}
+/** An OSD whose weight the dashboard does not say has its full share. */
+export const WeightNotSaid: Story = {
+  parameters: { app: { gateway: ceph({ status: () => cephStatus({ osds: [promOsd(0, { commitLatencyMs: 140 })] }), osds: () => cephOsds({ osds: [osd(0, { reweight: null, pgs: null })] }), detail: () => ({ devices: [], smart: null }) }) } },
+  async play() {
+    await expect(await screen.findByText(/takes 140 ms to commit a write.*It holds \? placement groups/)).toBeVisible()
+    fireEvent.input(screen.getByRole('slider', { name: 'Reweight, as a slider' }), { target: { value: '0.5' } })
+    await waitFor(() => expect(weight()).toHaveValue(0.5))
+    await press('Apply')
+    await expect(await screen.findByRole('button', { name: 'Reweight osd.0 from 1 to 0.5' })).toBeVisible()
+    await userEvent.click(top().getByRole('button', { name: 'Cancel' }))
   },
 }
 export const ReweightBack: Story = {

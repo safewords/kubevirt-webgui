@@ -25,10 +25,24 @@ export const Default: Story = {
     await expect(await canvas.findByRole('heading', { name: /^Effective rules/ })).toBeVisible()
   },
 }
+const nowhere = { user: { username: 'ada@example.com', uid: '1', groups: [] }, expires: Date.now() / 1000 + 3600 }
+/** They may not list namespaces, and none is known. */
+export const NoNamespaceKnown: Story = {
+  parameters: { app: { gateway: { 'access.rules': () => accessRules(), 'auth.resume': () => nowhere, 'cluster.namespaces': () => ({ canList: false, namespaces: [] }) } } },
+  async play({ canvas }) {
+    await expect(await canvas.findByRole('heading', { name: 'Effective rules in default' })).toBeVisible()
+  },
+}
+export const NoDefault: Story = {
+  parameters: { app: { gateway: { 'access.rules': () => accessRules(), 'auth.resume': () => nowhere, 'cluster.namespaces': () => ({ canList: true, namespaces: [{ name: 'shop' }, { name: 'lab' }] }) } } },
+  async play({ canvas }) {
+    await expect(await canvas.findByRole('heading', { name: 'Effective rules in lab' })).toBeVisible()
+  },
+}
 /** Without a namespace of their own. */
 export const NoHome: Story = {
-  parameters: { app: { gateway: { 'access.rules': () => accessRules(), 'auth.resume': () => ({ user: { username: 'ada@example.com', uid: '1', groups: [] }, expires: Date.now() / 1000 + 3600 }) } } },
+  parameters: { app: { gateway: { 'access.rules': () => accessRules(), 'auth.resume': () => nowhere } } },
   async play({ canvas }) {
-    await expect(await canvas.findByRole('heading', { name: /^Effective rules in/ })).toBeVisible()
+    await expect(await canvas.findByRole('heading', { name: 'Effective rules in default' })).toBeVisible()
   },
 }

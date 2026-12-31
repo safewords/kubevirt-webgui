@@ -1,8 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
-import { expect, userEvent, waitFor } from 'storybook/test'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { address, broken, busy, noMetrics, refused, screenOf, without } from '@/test/fixtures/datacenter'
 import { discoveryWithout } from '@/test/fixtures/discovery'
-import { condition, kubevirt, merge, node, usualObjects } from '@/test/fixtures/objects'
+import { condition, kubevirt, merge, node, stoppedVm, usualObjects } from '@/test/fixtures/objects'
 import { calls, never } from '@/test/gateway'
 import DatacenterSummary from './DatacenterSummary.vue'
 
@@ -120,6 +120,21 @@ export const NotInstalled: Story = {
   async play({ canvas }) {
     await expect(await canvas.findByText('KubeVirt is not installed')).toBeVisible()
     await expect(canvas.getAllByText('not installed')).toHaveLength(2)
+  },
+}
+
+/** A machine that is starting, a node that runs none, and a server that does not say its version. */
+export const InTransition: Story = {
+  parameters: {
+    app: {
+      objects: () => [...usualObjects(), stoppedVm('starting', { status: { printableStatus: 'Starting' } }), node('dunlin', { metadata: { labels: { 'kubevirt.io/schedulable': 'false' } } })],
+      gateway: { 'cluster.discovery': () => ({ ...discoveryWithout(), serverVersion: null }) },
+    },
+  },
+  async play({ canvas }) {
+    await expect(await canvas.findByText('1 in error · 1 in transition')).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: 'Virtualization' }))
+    await waitFor(() => expect(within(canvas.getByRole('button', { name: 'dunlin' }).closest('tr')!).getByText('no')).toBeVisible())
   },
 }
 

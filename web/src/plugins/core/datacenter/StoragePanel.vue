@@ -18,7 +18,7 @@ defineProps<{ ctx: ObjectContext }>()
 const cluster = useCluster()
 const inv = useInventory()
 
-const classes = useClusterWatch(() => (cluster.has('storage.k8s.io/v1/storageclasses') ? 'storage.k8s.io/v1' : null), 'storage.k8s.io', 'storageclasses')
+const classes = useClusterWatch(() => 'storage.k8s.io/v1', 'storage.k8s.io', 'storageclasses')
 const profiles = useClusterWatch(() => cluster.versionFor('cdi.kubevirt.io', 'storageprofiles'), 'cdi.kubevirt.io', 'storageprofiles')
 const snapshotClasses = useClusterWatch(() => cluster.versionFor('snapshot.storage.k8s.io', 'volumesnapshotclasses'), 'snapshot.storage.k8s.io', 'volumesnapshotclasses')
 

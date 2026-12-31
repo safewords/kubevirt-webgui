@@ -15,7 +15,7 @@ import Field from '@/components/ui/Field.vue'
 import LoadError from '@/components/ui/LoadError.vue'
 import Notice from '@/components/ui/Notice.vue'
 import { age, isDnsLabel } from '@/util/format'
-import { isMe, useClusterWatch, useScopedWatch, type Subject } from '../helpers'
+import { createdAt, isMe, useClusterWatch, useScopedWatch, type Subject } from '../helpers'
 import TokenDialog from './TokenDialog.vue'
 import RoleBindingDialog from './RoleBindingDialog.vue'
 
@@ -42,7 +42,7 @@ const columns: Column<KObject>[] = [
   { key: 'name', label: 'ServiceAccount', value: (s) => s.metadata.name },
   { key: 'roles', label: 'Roles', value: (s) => rolesOf(s).join(', ') },
   { key: 'description', label: 'Description', value: (s) => s.metadata.annotations?.['kubevirt-webgui/description'] ?? '' },
-  { key: 'age', label: 'Age', value: (s) => Date.parse(s.metadata.creationTimestamp ?? '') || 0 },
+  { key: 'age', label: 'Age', value: (s) => createdAt(s) },
   { key: 'actions', label: 'Actions', sortable: false, value: () => '' },
 ]
 

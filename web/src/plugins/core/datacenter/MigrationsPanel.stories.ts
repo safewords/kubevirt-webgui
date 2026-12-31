@@ -10,6 +10,7 @@ const MIGRATIONS = { apiVersion: 'kubevirt.io/v1', resource: 'virtualmachineinst
 const policies = () => [
   policy('slow-lane', { spec: { bandwidthPerMigration: '64Mi', completionTimeoutPerGiB: 800, allowAutoConverge: true, allowPostCopy: false, selectors: { namespaceSelector: { team: 'web' }, virtualMachineInstanceSelector: { size: 'large' } } } }),
   policy('everything-else', { spec: {} }),
+  policy('fast-lane', { spec: { allowAutoConverge: false, allowPostCopy: true, selectors: { namespaceSelector: { team: 'db' } } } }),
 ]
 const objects = () => [...usualObjects(), ...migrations(), ...policies()]
 
@@ -52,6 +53,10 @@ export const RemoveFinished: Story = {
   parameters: { app: { objects: () => [...objects(), migration('kubevirt-migrate-4', 'build-runner', 'SwitchingOver'), migration('kubevirt-migrate-5', 'gpu-trial', undefined, {}, 'lab')] } },
   async play({ canvas }) {
     await expect(await canvas.findByText('3 in progress')).toBeVisible()
+    await press('Stop migrating build-runner')
+    await expect(await screen.findByText(/on its current node\./)).toBeVisible()
+    await press('Cancel')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await press('Remove finished')
     await expect(await screen.findByText(/Delete the 2 records of finished migrations/)).toBeVisible()
     await press('Cancel')

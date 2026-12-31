@@ -68,7 +68,7 @@ const prefColumns: Column<KObject>[] = [
 ]
 
 function show(object: KObject) {
-  openDialog(YamlDialog, { title: `${object.kind ?? 'Object'} ${object.metadata.name}`, mode: 'view', object })
+  openDialog(YamlDialog, { title: `${object.kind} ${object.metadata.name}`, mode: 'view', object })
 }
 </script>
 

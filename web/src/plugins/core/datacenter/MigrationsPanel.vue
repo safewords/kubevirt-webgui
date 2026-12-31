@@ -13,7 +13,7 @@ import { confirm, openDialog, run, toast } from '@/services/dialogs'
 import DataTable, { type Column } from '@/components/ui/DataTable.vue'
 import { dateTime, duration } from '@/util/format'
 import { routeTo } from '@/util/nav'
-import { plural, useClusterWatch, useNow, useScopedWatch } from './helpers'
+import { createdAt, plural, useClusterWatch, useNow, useScopedWatch } from './helpers'
 import LoadState from './LoadState.vue'
 import YamlDialog from './YamlDialog.vue'
 import MigrationProgress from '@/components/common/MigrationProgress.vue'
@@ -33,7 +33,7 @@ const phaseOf = (m: KObject): string => m.status?.phase || 'Pending'
 // Only these are over. A phase a newer KubeVirt adds must never count as history to clean up:
 // deleting the record of a running migration cancels it.
 const isRunning = (m: KObject) => !['Succeeded', 'Failed'].includes(phaseOf(m))
-const started = (m: KObject) => Date.parse(m.status?.migrationState?.startTimestamp ?? m.metadata.creationTimestamp ?? '') || 0
+const started = (m: KObject) => Date.parse(m.status?.migrationState?.startTimestamp) || createdAt(m)
 /** One that failed before it began has no end of its own, only the moment its phase changed. */
 const ended = (m: KObject) => Date.parse(m.status?.migrationState?.endTimestamp ?? m.status?.phaseTransitionTimestamps?.find((t: any) => t.phase === phaseOf(m))?.phaseTransitionTimestamp ?? '') || 0
 function took(m: KObject): number | null {

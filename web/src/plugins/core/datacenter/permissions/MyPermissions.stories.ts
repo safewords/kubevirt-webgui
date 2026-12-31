@@ -98,6 +98,8 @@ export const Incomplete: Story = {
   parameters: { app: { gateway: { 'access.rules': () => accessRules({ incomplete: true, evaluationError: 'webhook authorizer does not support user rule resolution', nonResourceRules: [], resourceRules: [{ verbs: ['*'] }] }) } } },
   async play({ canvas }) {
     await expect(await canvas.findByText(/webhook authorizer does not support/)).toBeVisible()
+    await userEvent.type(canvas.getByLabelText('Filter rules'), 'nodes')
+    await expect(await canvas.findByText('No rules match this filter')).toBeVisible()
   },
 }
 export const IncompleteWithoutReason: Story = {

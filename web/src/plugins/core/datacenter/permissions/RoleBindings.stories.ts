@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { broken, closeDialog, press, roleBinding, thing } from '@/test/fixtures/datacenter'
+import { discoveryWithout } from '@/test/fixtures/discovery'
 import { user } from '@/test/fixtures/session'
 import { usualObjects } from '@/test/fixtures/objects'
 import { calls, never } from '@/test/gateway'
@@ -10,7 +11,7 @@ const ada = { kind: 'ServiceAccount', name: 'ada', namespace: 'virtual-machines'
 const bindings = () => [
   roleBinding('operators', 'kubevirt.io:edit', [{ kind: 'Group', name: 'vm-operators' }, { kind: 'User', name: 'grace@example.com' }], 'lab'),
   roleBinding('ada-admin', 'admin', [ada], 'virtual-machines'),
-  roleBinding('nobody', 'kubevirt.io:view', [], 'lab'),
+  { ...roleBinding('nobody', 'kubevirt.io:view', [], 'lab'), subjects: undefined },
   roleBinding('readers', 'pod-reader', [{ kind: 'User', name: 'linus@example.com' }], 'lab', 'Role'),
   roleBinding('cluster-admins', 'cluster-admin', [{ kind: 'User', name: 'grace@example.com' }]),
   roleBinding('system:controller:node', 'system:controller:node-controller', [{ kind: 'ServiceAccount', name: 'node-controller', namespace: 'kube-system' }]),
@@ -31,6 +32,10 @@ export const Default: Story = {
   async play({ canvas }) {
     await expect(await canvas.findByText('vm-operators')).toBeVisible()
     await expect(await canvas.findByRole('button', { name: /^cluster-wide/ })).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: 'Age' }))
+    await press('YAML of cluster-admins')
+    await expect(await screen.findByRole('dialog', { name: 'ClusterRoleBinding cluster-admins' })).toBeVisible()
+    await closeDialog()
     // Roles that have nothing to do with machines, and the system's own, are one choice away.
     await expect(canvas.queryByText('pod-reader')).toBeNull()
     await userEvent.selectOptions(canvas.getByLabelText('Which roles'), 'All roles')
@@ -138,5 +143,12 @@ export const AllHidden: Story = {
 }
 export const LongNames: Story = {
   parameters: { app: { objects: () => [...usualObjects(), roleBinding('kubevirt-io-admin-the-platform-and-virtualization-engineering-group-x7f2', 'kubevirt.io:admin', [{ kind: 'Group', name: 'oidc:/engineering/platform/virtualization/operators-with-a-long-group-name' }, { kind: 'User', name: user.username }], 'virtual-machines')] } },
+}
+/** A cluster that does not use RBAC. */
+export const NotServed: Story = {
+  parameters: { app: { gateway: { 'cluster.discovery': () => discoveryWithout('rbac.authorization.k8s.io') } } },
+  async play({ canvas }) {
+    await expect(await canvas.findByText('No role bindings you can see')).toBeVisible()
+  },
 }
 export const Phone: Story = { globals: { viewport: { value: 'phone320' } } }

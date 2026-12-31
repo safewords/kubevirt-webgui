@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { effectScope } from 'vue'
 import { gateway } from '@/api/gateway'
-import { createdAt, plural, share, useNodeUsage, useNow } from './helpers'
+import { user } from '@/test/fixtures/session'
+import { createdAt, isMe, plural, share, useNodeUsage, useNow } from './helpers'
 
 describe('share', () => {
   it('is a part of a whole, and nothing when there is no whole', () => {
@@ -66,4 +67,14 @@ describe('useNodeUsage', () => {
     scope.stop()
     expect(close).toHaveBeenCalledTimes(2)
   })
+})
+
+it('knows whose access a binding is', () => {
+  expect(isMe(user, { kind: 'ServiceAccount', name: 'ada', namespace: 'virtual-machines' })).toBe(true)
+  expect(isMe(user, { kind: 'ServiceAccount', name: 'ada', namespace: 'lab' })).toBe(false)
+  expect(isMe(user, { kind: 'User', name: user.username })).toBe(true)
+  expect(isMe(user, { kind: 'User', name: 'ada' })).toBe(false)
+  expect(isMe(user, { kind: 'Group', name: 'system:authenticated' })).toBe(true)
+  expect(isMe(user, { kind: 'Group', name: 'vm-operators' })).toBe(false)
+  expect(isMe(null, { kind: 'User', name: user.username })).toBe(false)
 })

@@ -141,7 +141,7 @@ function load(object: KObject | null) {
 watch(kv, (object) => object && !dirty.value && load(object), { immediate: true })
 
 const staleWhileEditing = computed(() => dirty.value && kv.value && !same(fromObject(kv.value), original.value))
-const allowed = computed(() => (kv.value ? can({ verb: 'patch', group: 'kubevirt.io', resource: 'kubevirts', namespace: kv.value.metadata.namespace, name: kv.value.metadata.name }) : false))
+const allowed = computed(() => can({ verb: 'patch', group: 'kubevirt.io', resource: 'kubevirts', namespace: kv.value?.metadata.namespace, name: kv.value?.metadata.name }))
 const extraGates = computed(() => form.featureGates.filter((g) => !GATES.some((k) => k.name === g)))
 
 function toggle(list: 'featureGates' | 'workloadUpdateMethods', name: string) {

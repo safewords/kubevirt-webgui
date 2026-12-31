@@ -97,6 +97,25 @@ export const BrokenConfig: Story = {
     await expect(await canvas.findByText(CLUSTER)).toBeVisible()
   },
 }
+/** Volumes, pods and classes that say next to nothing about themselves. */
+export const Sparse: Story = {
+  parameters: {
+    app: {
+      objects: () => [
+        ...usualObjects().filter((o) => o.kind !== 'StorageClass'),
+        thing('kubevirt.io/v1', 'VirtualMachine', 'empty', NAMESPACE),
+        thing('storage.k8s.io/v1', 'StorageClass', 'bare', undefined, { provisioner: 'rbd.csi.ceph.com' }),
+        config('[]'),
+        thing('v1', 'Pod', 'csi-rbd-unlabelled', 'ceph-csi', { metadata: { labels: { app: 'ceph-csi-rbd' } } }),
+        { ...pv('pv-new', null, {}), status: undefined },
+      ],
+    },
+  },
+  async play({ canvas }) {
+    await expect(await canvas.findByText('bare')).toBeVisible()
+    await expect(await canvas.findByText('0001-pv-new')).toBeVisible()
+  },
+}
 export const EmptyConfig: Story = {
   parameters: { app: { objects: () => [storageClass('fast', { parameters }), thing('v1', 'ConfigMap', 'ceph-csi-config', 'ceph-csi')] } },
 }

@@ -11,7 +11,7 @@ import { plural } from './helpers'
 
 defineProps<{ ctx: ObjectContext }>()
 const cluster = useCluster()
-const backend = computed(() => (gateway.hello.value?.extensions ?? []).map((ext) => ({ ...ext, available: ext.requires.every((r) => cluster.has(r)) })))
+const backend = computed(() => gateway.hello.value?.extensions.map((ext) => ({ ...ext, available: ext.requires.every((r) => cluster.has(r)) })))
 const contributes = (id: string) => [plural(registry.panels.filter((x) => x.plugin === id).length, 'panel'), plural(registry.actions.filter((x) => x.plugin === id).length, 'action'), plural(registry.treeViews.filter((x) => x.plugin === id).length, 'view')].join(' · ')
 
 // Integrations switch on and off by themselves within a minute of their CRDs

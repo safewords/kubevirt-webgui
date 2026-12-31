@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
-import { expect, userEvent, waitFor } from 'storybook/test'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { address, broken, screenOf, without } from '@/test/fixtures/datacenter'
 import { event, NAMESPACE } from '@/test/fixtures/objects'
 import { never, theCluster } from '@/test/gateway'
@@ -14,6 +14,8 @@ const objects = () => [
   event('d', on('Pod', 'reports-7d9', 'default'), { reason: 'BackOff', type: 'Warning', message: 'Back-off restarting failed container' }),
   event('e', on('PersistentVolumeClaim', 'web-1-root', NAMESPACE), { reason: 'Provisioned', message: 'Bound', source: null, reportingComponent: 'rbd.csi.ceph.com' }),
   event('f', on('Node', 'heron'), { reason: 'NodeReady', message: 'Node heron is ready' }),
+  event('h', on('Namespace', 'lab'), { reason: 'Created', message: 'Namespace made', count: null, series: { count: 7 }, source: null }),
+  { ...event('i', on('Pod', 'gone'), { reason: 'Odd', message: 'About nothing at all', count: null }), involvedObject: undefined },
   event('g', on('KubeVirt', 'kubevirt', 'kubevirt'), { reason: 'Updated', message: 'Settings read', firstTimestamp: null, lastTimestamp: null, eventTime: null, metadata: { creationTimestamp: null } }),
 ]
 
@@ -32,6 +34,8 @@ export const Default: Story = {
     await expect(canvas.queryByText(/reports-7d9/)).toBeNull()
     await userEvent.click(canvas.getByRole('checkbox', { name: 'Virtualization only' }))
     await expect(await canvas.findByText(/reports-7d9/)).toBeVisible()
+    await expect(canvas.getByText('About nothing at all')).toBeVisible()
+    await expect(within(canvas.getByRole('link', { name: /lab$/ }).closest('tr')!).getByText('7')).toBeVisible()
     await expect(canvas.getByText('2 warnings')).toBeVisible()
     await userEvent.click(canvas.getByRole('checkbox', { name: 'Warnings only' }))
     await expect(await canvas.findByText('2 shown')).toBeVisible()

@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { expect, screen, userEvent, waitFor } from 'storybook/test'
 import { press } from '@/test/fixtures/datacenter'
-import { calls, fail } from '@/test/gateway'
+import { calls, fail, never } from '@/test/gateway'
 import { closed, dialog } from '@/test/story'
 import { realUser } from '../../../../../.storybook/kit/user.js'
 import RoleBindingDialog from './RoleBindingDialog.vue'
@@ -96,6 +96,19 @@ export const Refused: Story = {
     await press('Add permission')
     await expect(await screen.findByText(/not currently held/)).toBeVisible()
     await expect(screen.getByRole('button', { name: 'Add permission' })).toBeEnabled()
+  },
+}
+/** While it is being added, another click asks for nothing more. */
+export const Adding: Story = {
+  parameters: { app: { gateway: { 'resource.create': never } } },
+  async play() {
+    await userEvent.type(field('User name*'), 'alice@example.com')
+    await press('Add permission')
+    await press('Adding…')
+    await expect(sent()).toHaveLength(1)
+    const user = await realUser()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(closed).toHaveBeenCalled())
   },
 }
 export const Phone: Story = { args: { subject: { kind: 'ServiceAccount', name: 'ci-bot' } }, globals: { viewport: { value: 'phone320' } } }

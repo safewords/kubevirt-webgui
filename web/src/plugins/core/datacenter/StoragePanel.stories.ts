@@ -1,8 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { broken, closeDialog, screenOf, snapshotClass, storageProfile, without } from '@/test/fixtures/datacenter'
+import { broken, closeDialog, screenOf, snapshotClass, storageProfile, thing, without } from '@/test/fixtures/datacenter'
 import { discoveryWithout } from '@/test/fixtures/discovery'
-import { ago, DAY, pvc, storageClass, usualObjects } from '@/test/fixtures/objects'
+import { ago, DAY, merge, pvc, storageClass, usualObjects } from '@/test/fixtures/objects'
 import { never } from '@/test/gateway'
 import StoragePanel from './StoragePanel.vue'
 
@@ -98,6 +98,33 @@ export const MayNotSee: Story = {
     await expect(await canvas.findByText('You may not see the storage classes')).toBeVisible()
     await expect(canvas.getByText('You may not see the storage profiles')).toBeVisible()
     await expect(canvas.getByText('You may not see the snapshot classes')).toBeVisible()
+  },
+}
+/** Objects that say no more than they must: Kubernetes' own defaults are shown. */
+export const Sparse: Story = {
+  parameters: {
+    app: {
+      objects: () => [
+        ...without('StorageClass'),
+        thing('storage.k8s.io/v1', 'StorageClass', 'plain', undefined, { provisioner: 'local.example.com' }),
+        thing('cdi.kubevirt.io/v1beta1', 'StorageProfile', 'unread', undefined),
+        storageProfile('chosen', undefined, { status: { cloneStrategy: null }, spec: { cloneStrategy: 'copy' } }),
+        storageProfile('snapshots', undefined, { status: { cloneStrategy: null, dataImportCronSourceFormat: 'snapshot' } }),
+        pvc('unclassed', { spec: { storageClassName: null } }),
+        merge(snapshotClass('usual'), { metadata: { annotations: { 'snapshot.storage.kubernetes.io/is-default-class': 'true' } } }),
+      ],
+    },
+  },
+  async play({ canvas }) {
+    const plain = within((await canvas.findByRole('button', { name: /plain/ })).closest('tr')!)
+    await expect(plain.getByText('Immediate')).toBeVisible()
+    await expect(plain.getByText('Delete')).toBeVisible()
+    const row = async (name: string) => within((await canvas.findByRole('button', { name })).closest('tr')!)
+    await expect((await row('unread')).getByText('default')).toBeVisible()
+    await expect((await row('unread')).getByText('not configured')).toBeVisible()
+    await expect((await row('chosen')).getByText('copy')).toBeVisible()
+    await expect((await row('snapshots')).getByText('snapshot')).toBeVisible()
+    await expect((await row('usual')).getByText('yes')).toBeVisible()
   },
 }
 export const Phone: Story = { globals: { viewport: { value: 'phone320' } } }

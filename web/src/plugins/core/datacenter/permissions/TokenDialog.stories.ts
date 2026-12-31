@@ -25,8 +25,9 @@ const token = () => screen.findByLabelText(/^Token \(expires/)
 export const Default: Story = {
   async play() {
     await expect(screen.getByText(/The token can do whatever the role bindings of deployer allow/)).toBeVisible()
-    await press('Cancel')
-    await waitFor(() => expect(closed).toHaveBeenCalled())
+    const user = await realUser()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(closed).toHaveBeenCalledOnce())
     await expect(calls('serviceaccount.token')).toHaveLength(0)
   },
 }
@@ -82,6 +83,12 @@ export const Failed: Story = {
     await press('Create token')
     await expect(await screen.findByText(/is forbidden/)).toBeVisible()
     await expect(screen.getByRole('button', { name: 'Create token' })).toBeEnabled()
+  },
+}
+export const Cancelled: Story = {
+  async play() {
+    await press('Cancel')
+    await waitFor(() => expect(closed).toHaveBeenCalledOnce())
   },
 }
 export const Phone: Story = {

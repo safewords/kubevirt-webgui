@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { expect, screen, userEvent, waitFor } from 'storybook/test'
 import { press } from '@/test/fixtures/datacenter'
-import { calls, fail } from '@/test/gateway'
+import { calls, fail, never } from '@/test/gateway'
 import { closed, dialog } from '@/test/story'
 import { realUser } from '../../../../.storybook/kit/user.js'
 import CreateNamespaceDialog from './CreateNamespaceDialog.vue'
@@ -75,6 +75,19 @@ export const Refused: Story = {
     await user.keyboard('shop{Enter}')
     await expect(await screen.findByText('namespaces "shop" already exists')).toBeVisible()
     await expect(name()).toHaveValue('shop')
+  },
+}
+/** While it is being created, another click asks for nothing more. */
+export const Creating: Story = {
+  parameters: { app: { gateway: { 'resource.create': never } } },
+  async play() {
+    await userEvent.type(name(), 'shop')
+    await press('Create')
+    await press('Creating…')
+    await expect(calls('resource.create')).toHaveLength(1)
+    const user = await realUser()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(closed).toHaveBeenCalledWith(undefined))
   },
 }
 export const Phone: Story = {

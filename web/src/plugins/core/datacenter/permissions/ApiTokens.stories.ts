@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { broken, press, roleBinding, says, serviceAccount } from '@/test/fixtures/datacenter'
+import { broken, press, roleBinding, says, serviceAccount, thing } from '@/test/fixtures/datacenter'
 import { discoveryWithout } from '@/test/fixtures/discovery'
 import { usualObjects } from '@/test/fixtures/objects'
 import { calls, fail, never } from '@/test/gateway'
@@ -21,6 +21,7 @@ const objects = () => {
     roleBinding('deployer-nodes', 'node-reader', subject('deployer', 'virtual-machines')),
     roleBinding('others', 'admin', subject('deployer', 'lab'), 'lab'),
     { ...roleBinding('empty', 'admin', [], 'lab'), subjects: undefined },
+    thing('rbac.authorization.k8s.io/v1', 'ClusterRole', 'vm-operator', undefined),
   ]
 }
 
@@ -83,6 +84,7 @@ export const GrantAndToken: Story = {
   async play() {
     await press('Grant role to deployer')
     await expect(await screen.findByLabelText('ServiceAccount name*')).toHaveValue('deployer')
+    await expect(document.querySelector('datalist option[value=vm-operator]')).not.toBeNull()
     await press('Cancel')
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await press('Create token for deployer')

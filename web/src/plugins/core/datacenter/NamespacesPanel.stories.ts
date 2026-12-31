@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { address, press, says, screenOf } from '@/test/fixtures/datacenter'
-import { namespace, usualObjects } from '@/test/fixtures/objects'
+import { namespace, pvc, usualObjects } from '@/test/fixtures/objects'
 import { calls, fail, never, theCluster } from '@/test/gateway'
 import NamespacesPanel from './NamespacesPanel.vue'
 
@@ -11,7 +11,7 @@ const meta = {
   title: 'Datacenter/NamespacesPanel',
   component: NamespacesPanel,
   render: screenOf(NamespacesPanel),
-  parameters: { layout: 'fullscreen', app: { objects: () => [...usualObjects(), namespace('shop', { metadata: { annotations: { 'openshift.io/description': 'The shop and everything it needs, looked after by the web team.' } } }), namespace('leaving', { status: { phase: 'Terminating' } })] } },
+  parameters: { layout: 'fullscreen', app: { objects: () => [...usualObjects(), pvc('waiting', { status: { capacity: null } }, 'lab'), namespace('shop', { metadata: { annotations: { 'openshift.io/description': 'The shop and everything it needs, looked after by the web team.' } } }), namespace('leaving', { status: { phase: 'Terminating' } })] } },
 } satisfies Meta
 export default meta
 type Story = StoryObj
@@ -19,7 +19,7 @@ type Story = StoryObj
 export const Default: Story = {
   async play({ canvas }) {
     const row = within((await canvas.findByRole('button', { name: 'lab' })).closest('tr')!)
-    await waitFor(() => expect(row.getByText('80.0 GiB')).toBeVisible())
+    await waitFor(() => expect(row.getByText('120.0 GiB')).toBeVisible())
     await expect(within(canvas.getByRole('button', { name: /^kubevirt/ })).getByText('system')).toBeVisible()
     await expect(canvas.getByRole('button', { name: 'Delete leaving' })).toBeDisabled()
     await userEvent.click(canvas.getByRole('button', { name: 'lab' }))
@@ -33,7 +33,7 @@ export const Delete: Story = {
   async play({ canvas }) {
     await press('Delete lab')
     const dialog = within(await screen.findByRole('dialog', { name: 'Delete namespace lab' }))
-    await expect(dialog.getByText(/including 2 virtual machines and 2 disks\. This cannot be undone\./)).toBeVisible()
+    await expect(dialog.getByText(/including 2 virtual machines and 3 disks\. This cannot be undone\./)).toBeVisible()
     await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
     await expect(calls('resource.delete')).toHaveLength(0)
     await press('Delete lab')
