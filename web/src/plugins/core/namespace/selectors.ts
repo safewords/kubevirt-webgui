@@ -33,12 +33,13 @@ export function selectorText(selector: Selector | undefined, all = 'all pods'): 
   const keys = Object.keys(labels)
   const exprs = (selector?.matchExpressions ?? []).map((e) => [e.key, e.operator, e.values?.join('|')].filter(Boolean).join(' '))
   if (!keys.length && !exprs.length) return all
-  {
+  const terms = [...keys.map((k) => `${k}=${labels[k]}`), ...exprs]
+  if (terms.length === 1) {
     const vm = labels['vm.kubevirt.io/name'] ?? labels['kubevirt.io/vm']
     if (vm) return `VM ${vm}`
-    if (labels['kubevirt.io'] === 'virt-launcher' && keys.length === 1) return 'all VMs'
+    if (labels['kubevirt.io'] === 'virt-launcher') return 'all VMs'
   }
-  return [...keys.map((k) => `${k}=${labels[k]}`), ...exprs].join(', ')
+  return terms.join(', ')
 }
 
 interface Peer {
@@ -51,8 +52,8 @@ export function peerText({ ipBlock, namespaceSelector, podSelector }: Peer): str
   if (ipBlock) return `${ipBlock.cidr}${ipBlock.except?.length ? ` except ${ipBlock.except.join(', ')}` : ''}`
   const parts: string[] = []
   if (namespaceSelector) {
-    const name = namespaceSelector.matchLabels?.['kubernetes.io/metadata.name']
-    parts.push(name ? `ns ${name}` : `ns ${selectorText(namespaceSelector)}`)
+    const name = selectorText(namespaceSelector, '').replace(/^kubernetes\.io\/metadata\.name=/, '')
+    parts.push(name ? `ns ${name}` : 'any namespace')
   }
   if (podSelector) parts.push(selectorText(podSelector))
   return parts.join(' / ')

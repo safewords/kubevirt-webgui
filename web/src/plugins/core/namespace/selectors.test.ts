@@ -45,6 +45,17 @@ describe('in words', () => {
     expect(selectorText(expression('zone', 'Exists'))).toBe('zone Exists')
   })
 
+  it('leaves out nothing that narrows it', () => {
+    expect(selectorText({ matchLabels: { 'vm.kubevirt.io/name': 'web-1', tier: 'front' } })).toBe('vm.kubevirt.io/name=web-1, tier=front')
+    expect(selectorText({ matchLabels: { 'kubevirt.io': 'virt-launcher' }, ...expression('vm.kubevirt.io/name', 'NotIn', ['web-1']) })).toBe('kubevirt.io=virt-launcher, vm.kubevirt.io/name NotIn web-1')
+    expect(peerText({ namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': 'lab', team: 'red' } } })).toBe('ns lab, team=red')
+  })
+
+  it('does not call every namespace a pod', () => {
+    expect(peerText({ namespaceSelector: {} })).toBe('any namespace')
+    expect(peerText({ namespaceSelector: {}, podSelector: { matchLabels: { app: 'dns' } } })).toBe('any namespace / app=dns')
+  })
+
   it('names who may connect', () => {
     expect(peerText({ ipBlock: { cidr: '10.0.0.0/8' } })).toBe('10.0.0.0/8')
     expect(peerText({ ipBlock: { cidr: '10.0.0.0/8', except: ['10.1.0.0/16', '10.2.0.0/16'] } })).toBe('10.0.0.0/8 except 10.1.0.0/16, 10.2.0.0/16')
