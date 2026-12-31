@@ -430,7 +430,8 @@ export async function resizeDisk(ctx: ObjectContext, name: string, pvc: KObject 
     toast('warning', 'Resize disk', 'Only disks backed by a persistent volume claim can be resized.')
     return
   }
-  const current = quantity(pvc.status?.capacity?.storage ?? pvc.spec?.resources?.requests?.storage)
+  // A growth under way is asked for already, though not there yet.
+  const current = Math.max(quantity(pvc.status?.capacity?.storage), quantity(pvc.spec?.resources?.requests?.storage))
   const result = await openDialog<Record<string, any>>(FormDialog, {
     title: `Resize disk ${name}`,
     icon: faHardDrive,

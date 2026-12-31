@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { KObject } from '@/api/types'
-import { closeDialog, dialogState } from '@/services/dialogs'
+import { closeDialog, dialogState, toastState } from '@/services/dialogs'
 import { startApp } from '@/test/app'
 import { type Answer, calls, fail, finishTask, startTask, theCluster } from '@/test/gateway'
 import { useTasks } from '@/stores/tasks'
@@ -10,6 +10,7 @@ import type { ObjectContext } from '@/plugins/registry'
 import * as hardware from './hardware'
 
 const APP = { apiVersion: 'kubevirt.io/v1', resource: 'virtualmachines', namespace: NAMESPACE, name: 'app' }
+const DISK = { namespace: NAMESPACE, name: 'app-root' }
 let ctx: ObjectContext
 
 /** The VM `app`, its template changed by `spec`; running when it has an instance. */
@@ -51,8 +52,6 @@ it('does not quietly overcommit a VM whose size was only a request', async () =>
   expect(spec().domain).toMatchObject({ memory: { guest: '8Gi' }, resources: { requests: {} } })
   expect(spec().domain.resources.requests).toEqual({})
 })
-
-const DISK = { namespace: NAMESPACE, name: 'app-root' }
 
 describe('removing a disk', () => {
   const unplug = { 'vm.volume.remove': () => startTask('vm.volume.remove', { kind: 'VirtualMachine', namespace: NAMESPACE, name: 'app' }) }
@@ -123,4 +122,15 @@ it('keeps the model of a watchdog it changes', async () => {
   await machine()
   await save(() => hardware.editWatchdog(ctx), { action: 'shutdown' })
   expect(spec().domain.devices.watchdog).toEqual({ name: 'watchdog', i6300esb: { action: 'shutdown' } })
+})
+
+it('grows a disk, from the size already asked for', async () => {
+  const growing = pvc('app-root', { spec: { resources: { requests: { storage: '60Gi' } } } })
+  const dialog = await opened(() => hardware.resizeDisk(ctx, 'root', growing))
+  expect(dialog.current()).toEqual({ size: '60Gi' })
+  expect(['50Gi', '60Gi', '80Gi', 'big'].map((v) => problem(dialog, 'size', v))).toEqual(['Must be larger than 60.0 GiB', 'Must be larger than 60.0 GiB', null, expect.any(String)])
+  await dialog.submit({ size: ' 80Gi ' })
+  expect(calls('resource.patch').at(-1)).toMatchObject({ resource: 'persistentvolumeclaims', ...DISK, patch: { spec: { resources: { requests: { storage: '80Gi' } } } } })
+  closeDialog(dialogState.stack[0].id, { size: '80Gi' })
+  await vi.waitFor(() => expect(toastState.toasts.at(-1)?.message).toBe('app-root is growing to 80Gi'))
 })
