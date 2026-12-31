@@ -17,8 +17,8 @@ it('counts in words', () => {
 })
 
 it('reads when something was created', () => {
-  expect(createdAt({ metadata: { name: 'a', creationTimestamp: '2026-01-01T00:00:00Z' } })).toBe(Date.UTC(2026, 0, 1))
-  expect(createdAt({ metadata: { name: 'a' } })).toBe(0)
+  expect(createdAt({ metadata: { name: 'a', uid: 'a', creationTimestamp: '2026-01-01T00:00:00Z' } })).toBe(Date.UTC(2026, 0, 1))
+  expect(createdAt({ metadata: { name: 'a', uid: 'a' } })).toBe(0)
 })
 
 it('keeps the time until its screen closes', () => {

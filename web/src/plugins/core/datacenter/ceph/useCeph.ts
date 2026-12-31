@@ -34,7 +34,7 @@ export interface CephStatus {
   mons?: Array<{ name: string; host?: string; address?: string; version?: string; inQuorum: boolean }>
   osds?: Array<{ id: string; host?: string | null; deviceClass?: string | null; up: boolean; in: boolean; applyLatencyMs?: number | null; commitLatencyMs?: number | null }>
   capacity?: { totalBytes?: number; usedBytes?: number }
-  pools?: Array<{ id: string; name: string; type?: string; storedBytes?: number; maxAvailBytes?: number; percentUsed?: number; objects?: number; pgs?: number }>
+  pools?: Array<{ id: string; name: string; type?: string | null; storedBytes?: number | null; maxAvailBytes?: number | null; percentUsed?: number | null; objects?: number | null; pgs?: number | null }>
   pgs?: { total: number; states: Record<string, number> }
   objects?: { degraded?: number; misplaced?: number; unfound?: number; copies?: number; total?: number }
   flags?: string[]
@@ -167,7 +167,7 @@ export const CHECKS: Record<string, CheckHelp> = {
   MON_DISK_LOW: { title: 'A monitor’s disk is filling up', meaning: 'At the critical ratio the monitor stops.', fix: 'Free space on that machine’s root filesystem.', urgency: 'soon' },
   MON_CLOCK_SKEW: { title: 'Monitor clocks disagree', meaning: 'Skew can cost quorum.', fix: 'Check NTP on the monitor machines.', urgency: 'soon' },
   BLUESTORE_SLOW_OP_ALERT: { title: 'A disk is slow inside an OSD', meaning: 'Often a failing or overloaded device.', fix: 'Check that OSD’s latency and SMART data on the OSDs tab.', urgency: 'soon' },
-  PG_NOT_SCRUBBED: { title: 'Consistency checks are overdue', meaning: 'Placement groups have not been scrubbed in time — usually held back by load or a down OSD.', fix: 'Clears by itself once the cluster is healthy and idle.', urgency: 'soon' },
+  PG_NOT_SCRUBBED: { title: 'Consistency checks are overdue', meaning: 'Placement groups have not been scrubbed in time. Load or a down OSD usually holds it back.', fix: 'Clears by itself once the cluster is healthy and idle.', urgency: 'soon' },
   PG_NOT_DEEP_SCRUBBED: { title: 'Deep consistency checks are overdue', meaning: 'Full checksumming of objects is behind schedule.', fix: 'Clears by itself once the cluster is healthy and idle.', urgency: 'soon' },
   OSDMAP_FLAGS: { title: 'Cluster flags are set', meaning: 'Flags such as noout change how Ceph reacts to failures.', fix: 'Expected during maintenance; clear them afterwards (OSDs tab).', urgency: 'soon' },
   RECENT_CRASH: { title: 'A daemon crashed recently', meaning: 'It restarted; the crash report is kept.', fix: '`ceph crash ls` shows it; `ceph crash archive-all` clears the warning.', urgency: 'housekeeping' },
@@ -188,15 +188,15 @@ export function checkHelp(name: string): CheckHelp {
 
 /** What the cluster flags do, for the toggles. `pause` is not offered. */
 export const FLAGS: Array<{ name: string; label: string; meaning: string }> = [
-  { name: 'noout', label: 'Don’t mark OSDs out', meaning: 'Down OSDs stay "in", so Ceph does not start copying their data elsewhere. Set it before rebooting a machine.' },
+  { name: 'noout', label: 'Don’t mark OSDs out', meaning: 'Down OSDs stay “in”, so Ceph does not start copying their data elsewhere. Set it before rebooting a machine.' },
   { name: 'norebalance', label: 'Don’t rebalance', meaning: 'Ceph does not move data just to even out usage. Recovery of lost copies still runs.' },
   { name: 'norecover', label: 'Don’t recover', meaning: 'Missing copies are not rebuilt. Only for short, deliberate maintenance.' },
   { name: 'nobackfill', label: 'Don’t backfill', meaning: 'Ceph does not copy whole placement groups to new OSDs.' },
-  { name: 'noscrub', label: 'Pause scrubbing', meaning: 'Light consistency checks stop — frees disk time under load.' },
-  { name: 'nodeep-scrub', label: 'Pause deep scrubbing', meaning: 'Full checksumming stops — frees a lot of disk time under load.' },
+  { name: 'noscrub', label: 'Pause scrubbing', meaning: 'Light consistency checks stop. This frees disk time under load.' },
+  { name: 'nodeep-scrub', label: 'Pause deep scrubbing', meaning: 'Full checksumming stops. This frees a lot of disk time under load.' },
   { name: 'noin', label: 'Don’t mark OSDs in', meaning: 'Returning OSDs are not given data automatically.' },
   { name: 'noup', label: 'Don’t mark OSDs up', meaning: 'Restarted OSDs are kept down.' },
-  { name: 'nodown', label: 'Don’t mark OSDs down', meaning: 'Failed OSDs are not marked down — clients may hang on them. Rarely what you want.' },
+  { name: 'nodown', label: 'Don’t mark OSDs down', meaning: 'Failed OSDs are not marked down, and clients may hang on them. Rarely what you want.' },
 ]
 
 // --- formatting ------------------------------------------------------------------------
@@ -262,6 +262,15 @@ export interface Headline {
 export function shareInPlace(missing: number, all: number): string {
   return `${(Math.floor(Math.max(0, 1 - missing / all) * 1000 + 1e-9) / 10).toFixed(1)}%`
 }
+
+/** How full, 0 to 1; `null` when the size is not known. */
+export const fillOf = (used: number | null | undefined, total: number | null | undefined) => (total ? (used ?? 0) / total : null)
+
+/** A fill as text. One gibibyte in a pebibyte is not 0.0%. */
+export const fillText = (fill: number | null) => (fill === null ? '—' : fill > 0 && fill < 0.0005 ? 'under 0.1%' : `${(fill * 100).toFixed(1)}%`)
+
+/** A width for a bar: Ceph can count more used than there is. */
+export const barWidth = (fill: number | null) => `${Math.min(1, Math.max(0, fill ?? 0)) * 100}%`
 
 /** An OSD that answers, but takes long enough for guests to notice. */
 export const isSlow = (o: { up: boolean; commitLatencyMs?: number | null }) => o.up && (o.commitLatencyMs ?? 0) >= SLOW_MS
