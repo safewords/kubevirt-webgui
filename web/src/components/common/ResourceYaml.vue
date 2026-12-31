@@ -112,7 +112,7 @@ async function copy() {
     <Notice v-if="stale" kind="warning">The object changed on the server while you were editing. Saving will fail with a conflict; discard to reload it.</Notice>
     <Notice v-if="error" kind="error">{{ error }}</Notice>
     <div class="min-h-0 flex-1">
-      <YamlEditor v-model="text" :readonly="!editing" />
+      <YamlEditor v-model="text" :label="`${object?.kind ?? 'Object'} ${object?.metadata.name ?? ''} as YAML`" :readonly="!editing" />
     </div>
   </div>
 </template>
