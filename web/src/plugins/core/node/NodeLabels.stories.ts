@@ -116,6 +116,58 @@ export const NoExecute: Story = {
   },
 }
 
+/** Kubernetes puts one of its own at the front while the question is on the screen. */
+export const RemoveWhileTheListChanges: Story = {
+  async play({ canvas }) {
+    await ready(canvas, 'Key of the new taint')
+    await userEvent.click(canvas.getByRole('button', { name: 'Remove dedicated:NoSchedule' }))
+    await expect(await screen.findByText('Remove dedicated=gpu:NoSchedule from heron?')).toBeVisible()
+    theCluster().change(HERON, { spec: { taints: [pressure, gpu, slow] } })
+    await expect(await canvas.findByRole('cell', { name: pressure.key })).toBeInTheDocument()
+    await confirmIt('Remove')
+    await waitFor(() => expect(taints()).toEqual([pressure, slow]))
+  },
+}
+
+/** The same while a new one is being confirmed. */
+export const AddWhileTheListChanges: Story = {
+  async play({ canvas }) {
+    await userEvent.type(await ready(canvas, 'Key of the new taint'), 'maintenance')
+    await userEvent.selectOptions(canvas.getByLabelText('Effect of the new taint'), 'NoExecute')
+    await userEvent.click(section(canvas, 'Taints').getByRole('button', { name: 'Add' }))
+    await screen.findByRole('dialog')
+    theCluster().change(HERON, { spec: { taints: [pressure, gpu, slow] } })
+    await confirmIt('Add taint')
+    await waitFor(() => expect(taints()).toEqual([pressure, gpu, slow, { key: 'maintenance', effect: 'NoExecute' }]))
+  },
+}
+
+/** Somebody writes at the same moment, once: it is tried again on what they left. */
+let refusals = 0
+export const Conflict: Story = {
+  parameters: {
+    app: {
+      gateway: {
+        'resource.patch': ({ params, cluster }: any) => {
+          if (params.patch.metadata.resourceVersion !== cluster.get(params).metadata.resourceVersion || !refusals++) {
+            cluster.change(HERON, { spec: { taints: [pressure, gpu, slow] } })
+            throw { code: 'Conflict', status: 409, message: 'the object has been modified' }
+          }
+          return cluster.patch(params, params.patch)
+        },
+      },
+    },
+  },
+  async play({ canvas }) {
+    refusals = 0
+    await ready(canvas, 'Key of the new taint')
+    await userEvent.click(canvas.getByRole('button', { name: 'Remove example.com/slow-disk:PreferNoSchedule' }))
+    await confirmIt('Remove')
+    await waitFor(() => expect(taints()).toEqual([pressure, gpu]))
+    await expect(calls('resource.patch')).toHaveLength(2)
+  },
+}
+
 export const Refused: Story = {
   parameters: { app: { gateway: { 'resource.patch': fail(403, 'Forbidden', 'nodes "heron" is forbidden: no') } } },
   async play({ canvas }) {

@@ -3,6 +3,7 @@
 import { computed, ref } from 'vue'
 import { faPlus, faTrash, faTag, faBan, faLock } from '@fortawesome/free-solid-svg-icons'
 import type { ObjectContext } from '@/plugins/registry'
+import { isRpcError } from '@/api/gateway'
 import { k8s } from '@/api/k8s'
 import { can } from '@/stores/access'
 import { confirm, run } from '@/services/dialogs'
@@ -78,7 +79,23 @@ const taintEffect = ref<'NoSchedule' | 'PreferNoSchedule' | 'NoExecute'>('NoSche
 const taintProblem = computed(() => problemOf(taintKey.value.trim(), taintValue.value.trim()))
 const taintValid = computed(() => !!taintKey.value.trim() && !taintProblem.value)
 
-const same = (a: Taint, b: Taint) => a.key === b.key && a.effect === b.effect
+/**
+ * Taints are one list, replaced as a whole. It is built from the node as it is
+ * when it is written, so a taint that somebody else, or Kubernetes itself, set
+ * in the meantime stays; a write that comes in between is tried again.
+ */
+async function changeTaints(change: (now: Taint[]) => Taint[]) {
+  for (let attempt = 1; ; attempt++) {
+    const live = await k8s.get(ref_.value)
+    const next = change(live.spec?.taints ?? [])
+    try {
+      return await k8s.patch(ref_.value, { metadata: { resourceVersion: live.metadata.resourceVersion }, spec: { taints: next.length ? next : null } })
+    } catch (e) {
+      if (attempt === 3 || !isRpcError(e) || e.status !== 409) throw e
+    }
+  }
+}
+const without = (list: Taint[], taint: Taint) => list.filter((t) => t.key !== taint.key || t.effect !== taint.effect)
 
 const affected = computed(() => {
   if (!guestsLoaded()) return 'The VMs on this node have not been counted yet.'
@@ -88,7 +105,6 @@ const affected = computed(() => {
 async function addTaint() {
   if (!taintValid.value) return
   const taint: Taint = { key: taintKey.value.trim(), value: taintValue.value.trim() || undefined, effect: taintEffect.value }
-  const next = [...taints.value.filter((t) => !same(t, taint)), taint]
   if (taint.effect === 'NoExecute') {
     const ok = await confirm({
       title: 'Add NoExecute taint',
@@ -98,19 +114,17 @@ async function addTaint() {
     })
     if (!ok) return
   }
-  const done = await run(`Taint ${props.ctx.name}`, () => k8s.patch(ref_.value, { spec: { taints: next } }))
+  const done = await run(`Taint ${props.ctx.name}`, () => changeTaints((now) => [...without(now, taint), taint]))
   if (done) {
     taintKey.value = ''
     taintValue.value = ''
   }
 }
 
-async function removeTaint(index: number) {
-  const taint = taints.value[index]
+async function removeTaint(taint: Taint) {
   const ok = await confirm({ title: 'Remove taint', message: `Remove ${taint.key}${taint.value ? `=${taint.value}` : ''}:${taint.effect} from ${props.ctx.name}?`, confirmText: 'Remove', danger: true })
   if (!ok) return
-  const next = taints.value.filter((_, i) => i !== index)
-  await run(`Remove taint ${taint.key}`, () => k8s.patch(ref_.value, { spec: { taints: next.length ? next : null } }))
+  await run(`Remove taint ${taint.key}`, () => changeTaints((now) => without(now, taint)))
 }
 </script>
 
@@ -163,12 +177,12 @@ async function removeTaint(index: number) {
             <tr><th>Key</th><th>Value</th><th>Effect</th><th class="w-24">Action</th></tr>
           </thead>
           <tbody>
-            <tr v-for="(t, i) in taints" :key="`${t.key}:${t.effect}`">
+            <tr v-for="t in taints" :key="`${t.key}:${t.effect}`">
               <td class="mono">{{ t.key }}</td>
               <td class="mono text-fg-muted">{{ t.value ?? '' }}</td>
               <td><span class="chip" :class="t.effect === 'NoExecute' ? 'bg-bad/15 text-bad' : t.effect === 'NoSchedule' ? 'bg-warn/15 text-warn' : ''">{{ t.effect }}</span></td>
               <td class="text-right">
-                <button type="button" class="btn btn-sm btn-ghost text-bad" :disabled="allowed !== true" :aria-label="`Remove ${t.key}:${t.effect}`" @click="removeTaint(i)"><Fa :icon="faTrash" /></button>
+                <button type="button" class="btn btn-sm btn-ghost text-bad" :disabled="allowed !== true" :aria-label="`Remove ${t.key}:${t.effect}`" @click="removeTaint(t)"><Fa :icon="faTrash" /></button>
               </td>
             </tr>
             <tr v-if="!taints.length"><td colspan="4" class="h-12 text-center text-fg-subtle">No taints</td></tr>
