@@ -210,7 +210,7 @@ export function buildVm(m: VmModel): BuiltVm {
   }
 
   // Network boot (PXE) tries the NIC before the empty disk.
-  const nicBootOrder = m.source === 'blank' && m.network !== 'none' ? bootOrder++ : undefined
+  const nicBootOrder = m.source === 'blank' && (m.network !== 'none' || m.networkAttachment) ? bootOrder++ : undefined
 
   m.disks.forEach((d, index) => {
     const root = index === 0 && m.source !== 'container'
@@ -236,7 +236,9 @@ export function buildVm(m: VmModel): BuiltVm {
     networks.push({ name: 'default', pod: {} })
   }
   if (m.networkAttachment) {
-    interfaces.push({ name: 'secondary', bridge: {}, model: m.nicModel })
+    const iface: Record<string, any> = { name: 'secondary', bridge: {}, model: m.nicModel }
+    if (nicBootOrder !== undefined && !interfaces.length) iface.bootOrder = nicBootOrder
+    interfaces.push(iface)
     networks.push({ name: 'secondary', multus: { networkName: m.networkAttachment } })
   }
 
