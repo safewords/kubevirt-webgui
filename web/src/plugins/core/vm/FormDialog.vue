@@ -10,7 +10,7 @@
  * the person changed, over what the others have become since the dialog opened;
  * a field somebody else changed too is asked about first.
  */
-import { computed, nextTick, reactive, ref, useId } from 'vue'
+import { computed, nextTick, reactive, ref, useId, watch } from 'vue'
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import Field from '@/components/ui/Field.vue'
 import Modal from '@/components/ui/Modal.vue'
@@ -19,11 +19,18 @@ import { errorMessage } from '@/api/gateway'
 
 type Values = Record<string, any>
 
+interface Option {
+  value: string
+  label: string
+  disabled?: boolean
+}
+
 export interface FormField {
   key: string
   label: string
   type: 'text' | 'number' | 'select' | 'checkbox' | 'textarea'
-  options?: Array<{ value: string; label: string }>
+  /** Given as a function, what is chosen moves to the first that is possible when it no longer is. */
+  options?: Option[] | ((values: Values) => Option[])
   placeholder?: string
   hint?: string
   min?: number
@@ -62,6 +69,15 @@ const touched = ref(false)
 const shown = computed(() => props.fields.filter((f) => !f.visible || f.visible(values)))
 const problems = computed(() => Object.fromEntries(shown.value.map((field) => [field.key, field.validate?.(values[field.key], values) ?? null])))
 
+const optionsOf = ({ options = [] }: FormField): Option[] => (typeof options === 'function' ? options(values) : options)
+watch(values, () => {
+  for (const field of props.fields) {
+    if (typeof field.options !== 'function') continue
+    const possible = optionsOf(field).filter((o) => !o.disabled)
+    if (possible.length && !possible.some((o) => o.value === values[field.key])) values[field.key] = possible[0].value
+  }
+})
+
 /** Take over what changed on the server. Names what this form changes as well. */
 function catchUp(): string[] {
   const now = props.current()
@@ -77,7 +93,7 @@ function catchUp(): string[] {
 }
 
 function worded(field: FormField, value: unknown): string {
-  return field.options?.find((o) => o.value === value)?.label ?? (value === '' ? 'empty' : `“${value}”`)
+  return optionsOf(field).find((o) => o.value === value)?.label ?? (value === '' ? 'empty' : `“${value}”`)
 }
 
 async function ok() {
@@ -118,7 +134,7 @@ async function ok() {
         </label>
         <Field v-else v-slot="bind" :label="field.label" :hint="field.hint" :error="touched ? problems[field.key] : null">
           <select v-if="field.type === 'select'" v-bind="bind" v-model="values[field.key]" class="input">
-            <option v-for="option in field.options" :key="option.value" :value="option.value">{{ option.label }}</option>
+            <option v-for="option in optionsOf(field)" :key="option.value" :value="option.value" :disabled="option.disabled">{{ option.label }}</option>
           </select>
           <textarea v-else-if="field.type === 'textarea'" v-bind="bind" v-model="values[field.key]" class="input h-28" :placeholder="field.placeholder" />
           <input v-else-if="field.type === 'number'" v-bind="bind" v-model.number="values[field.key]" type="number" class="input" :min="field.min" :max="field.max" :placeholder="field.placeholder" />
