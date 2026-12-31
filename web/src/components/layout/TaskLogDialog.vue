@@ -67,7 +67,8 @@ const tone = (text: string) => (text.startsWith('TASK ERROR') ? 'text-bad' : tex
       <div ref="lines">
         <div v-for="(line, i) in log" :key="i" class="break-words whitespace-pre-wrap">
           <span class="text-fg-subtle">{{ time(line.ts) }}</span>
-          <span :class="tone(line.text)"> {{ line.text }}</span>
+          <!-- The template compiler drops a space at the start of an element. -->
+          <span :class="tone(line.text)">{{ ` ${line.text}` }}</span>
         </div>
         <div v-if="running" class="mt-1 animate-pulse text-fg-subtle">…</div>
       </div>

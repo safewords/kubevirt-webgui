@@ -7,7 +7,6 @@ import { useTasks } from '@/stores/tasks'
 import TaskLogDialog from './TaskLogDialog.vue'
 
 const running = runningTask('Create lab/web-1', { kind: 'vm.create', progress: { done: 2 * 1024 ** 3, total: 8 * 1024 ** 3, unit: 'bytes', rate: 90 * 1024 ** 2, detail: 'Importing the disk' } })
-// Its own task: stopping one changes the fixture for the stories after it.
 const ending = runningTask('Move lab/web-1')
 const done = task('Start lab/web-1')
 const failed = task('Drain heron', { status: 'error', kind: 'node.drain', target: { kind: 'Node', name: 'heron' }, message: 'web-1 cannot be moved' })
@@ -41,6 +40,7 @@ const output = () => screen.findByRole('region', { name: 'Output of the task' })
 export const Finished: Story = {
   async play() {
     await expect(await output()).toHaveTextContent('Scheduled on heron')
+    await expect(await output()).toHaveTextContent(/\d{2}:\d{2}:\d{2} Start lab\/web-1/)
     await expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull()
     await userEvent.click(button('Status'))
     await expect(button('Status')).toHaveAttribute('aria-pressed', 'true')
