@@ -94,6 +94,16 @@ export const Starting: Story = {
   },
 }
 
+/** The guest shut itself down. Its last address is somebody else's by now. */
+export const ShutDown: Story = {
+  async play({ canvas }) {
+    await canvas.findByText('10.42.1.20')
+    theCluster().change(VMI, { status: { phase: 'Succeeded' } })
+    await waitFor(() => expect(canvas.getByText('not running')).toBeVisible())
+    await expect(canvas.queryByText('10.42.1.20')).toBeNull()
+  },
+}
+
 export const NoDevices: Story = {
   parameters: { app: { objects: () => [...others(), vm('web-1', template({ domain: { devices: { interfaces: null } }, networks: null }))] } },
   async play({ canvas }) {

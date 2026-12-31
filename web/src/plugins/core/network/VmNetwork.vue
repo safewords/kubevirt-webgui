@@ -5,13 +5,14 @@ import type { ObjectContext } from '@/plugins/registry'
 import Notice from '@/components/ui/Notice.vue'
 import ScrollArea from '@/components/ui/ScrollArea.vue'
 import OffsubnetNat from './OffsubnetNat.vue'
-import { templateSpec } from '@/util/kubevirt'
+import { liveInstance, templateSpec } from '@/util/kubevirt'
 
 const props = defineProps<{ ctx: ObjectContext }>()
 
 const BINDINGS = ['masquerade', 'bridge', 'sriov', 'passt', 'slirp', 'macvtap']
 
-const running = computed(() => !!props.ctx.related.vmi)
+/** A guest that has shut down leaves its instance, and its last addresses, behind. */
+const running = computed(() => liveInstance(props.ctx.related.vmi))
 const reported = computed<any[]>(() => (running.value ? props.ctx.related.vmi!.status?.interfaces ?? [] : []))
 
 const rows = computed(() => {
