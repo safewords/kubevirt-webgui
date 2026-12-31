@@ -3,12 +3,12 @@
 import { computed, ref } from 'vue'
 import { faMicrochip, faPlug, faLayerGroup } from '@fortawesome/free-solid-svg-icons'
 import type { ObjectContext } from '@/plugins/registry'
-import { useInventory } from '@/plugins/core/inventory'
 import Notice from '@/components/ui/Notice.vue'
-import { bytes, cores, quantity } from '@/util/format'
+import ScrollArea from '@/components/ui/ScrollArea.vue'
+import { bytes, cores, dateTime, quantity } from '@/util/format'
+import { guestsOn } from './guests'
 
 const props = defineProps<{ ctx: ObjectContext }>()
-const inv = useInventory()
 const node = computed(() => props.ctx.object)
 const labels = computed(() => node.value?.metadata.labels ?? {})
 
@@ -41,7 +41,7 @@ function formatValue(name: string, value: string | undefined) {
 const guestDemand = computed(() => {
   let cpu = 0
   let memory = 0
-  for (const vmi of inv.vmis.filter((v) => v.status?.nodeName === props.ctx.name)) {
+  for (const vmi of guestsOn(props.ctx.name)) {
     const requests = vmi.spec?.domain?.resources?.requests ?? {}
     cpu += quantity(requests.cpu ?? 0)
     memory += quantity(requests.memory ?? vmi.spec?.domain?.memory?.guest ?? 0)
@@ -109,7 +109,7 @@ const kubevirtFlags = computed(() =>
 )
 const heartbeat = computed(() => node.value?.metadata.annotations?.['kubevirt.io/heartbeat'])
 const tsc = computed(() => labels.value['cpu-timer.node.kubevirt.io/tsc-frequency'])
-const sev = computed(() => node.value?.status?.allocatable?.['devices.kubevirt.io/sev'])
+const sev = computed(() => quantity(node.value?.status?.allocatable?.['devices.kubevirt.io/sev']))
 </script>
 
 <template>
@@ -121,7 +121,7 @@ const sev = computed(() => node.value?.status?.allocatable?.['devices.kubevirt.i
     <div class="grid gap-3 xl:grid-cols-3">
       <div class="card xl:col-span-2">
         <div class="card-header"><Fa :icon="faPlug" class="text-fg-muted" /> Resources and devices</div>
-        <div class="overflow-auto">
+        <ScrollArea label="Resources and devices" class="rounded-none! border-0!">
           <table class="table-dense">
             <thead>
               <tr><th>Resource</th><th>Category</th><th class="text-right">Capacity</th><th class="text-right">Allocatable</th><th class="text-right">Running guests request</th></tr>
@@ -138,7 +138,7 @@ const sev = computed(() => node.value?.status?.allocatable?.['devices.kubevirt.i
               </tr>
             </tbody>
           </table>
-        </div>
+        </ScrollArea>
       </div>
 
       <div class="card">
@@ -147,9 +147,9 @@ const sev = computed(() => node.value?.status?.allocatable?.['devices.kubevirt.i
           <dt>Runs VMs</dt>
           <dd :class="labels['kubevirt.io/schedulable'] === 'true' ? 'text-ok' : 'text-warn'">{{ labels['kubevirt.io/schedulable'] ?? 'unknown' }}</dd>
           <dt>Handler heartbeat</dt>
-          <dd>{{ heartbeat ? new Date(heartbeat).toLocaleString() : '—' }}</dd>
+          <dd>{{ dateTime(heartbeat) }}</dd>
           <dt>KVM</dt>
-          <dd>{{ node?.status?.allocatable?.['devices.kubevirt.io/kvm'] ? 'available' : 'not advertised' }}</dd>
+          <dd>{{ quantity(node?.status?.allocatable?.['devices.kubevirt.io/kvm']) > 0 ? 'available' : 'not advertised' }}</dd>
           <dt>Host-model CPU</dt>
           <dd>{{ members('host-model-cpu.node.kubevirt.io/').map((m) => m.name).join(', ') || '—' }}</dd>
           <dt>CPU vendor</dt>
@@ -157,7 +157,7 @@ const sev = computed(() => node.value?.status?.allocatable?.['devices.kubevirt.i
           <dt>TSC frequency</dt>
           <dd>{{ tsc ? `${(Number(tsc) / 1e9).toFixed(3)} GHz${labels['cpu-timer.node.kubevirt.io/tsc-scalable'] === 'true' ? ' (scalable)' : ''}` : '—' }}</dd>
           <dt>AMD SEV</dt>
-          <dd>{{ sev && Number(sev) > 0 ? `${sev} slots` : 'not available' }}</dd>
+          <dd>{{ sev > 0 ? `${sev} slots` : 'not available' }}</dd>
           <template v-for="flag in kubevirtFlags" :key="flag.name">
             <dt class="mono text-xs">{{ flag.name }}</dt>
             <dd class="mono">{{ flag.value }}</dd>
@@ -167,11 +167,11 @@ const sev = computed(() => node.value?.status?.allocatable?.['devices.kubevirt.i
     </div>
 
     <section>
-      <h3 class="panel-title mb-2 flex items-center gap-2"><Fa :icon="faLayerGroup" class="text-fg-muted" /> Discovered capabilities</h3>
+      <h2 class="panel-title mb-2 flex items-center gap-2"><Fa :icon="faLayerGroup" class="text-fg-muted" /> Discovered capabilities</h2>
       <Notice v-if="!groups.length" kind="empty">No KubeVirt node-labeller labels on this node.</Notice>
       <div class="space-y-2">
         <div v-for="g in groups" :key="g.id" class="card">
-          <button class="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-surface-2" @click="toggle(g.id)">
+          <button type="button" class="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-surface-2" :aria-expanded="open.has(g.id)" @click="toggle(g.id)">
             <span class="font-semibold">{{ g.title }}</span>
             <span class="chip">{{ g.members.length }}</span>
             <span class="truncate text-xs text-fg-muted">{{ g.hint }}</span>

@@ -16,13 +16,10 @@ export const useUsb = defineStore('atomic-usb', () => {
   created = true
   const inv = useInventory()
   const devicesWatch = useWatch(() => ({ apiVersion: API, resource: 'usbdevices' }))
+  const listsClaims = computed(() => can({ verb: 'list', group: 'atomicusb.safewords.io', resource: 'usbdeviceclaims' }))
   const claimsWatch = useMultiWatch(
     () => ({ apiVersion: API, resource: 'usbdeviceclaims' }),
-    () => {
-      const allowed = can({ verb: 'list', group: 'atomicusb.safewords.io', resource: 'usbdeviceclaims' })
-      if (allowed === undefined) return []
-      return allowed ? null : inv.reachableNamespaces
-    },
+    () => (listsClaims.value === undefined ? [] : listsClaims.value ? null : inv.reachableNamespaces),
   )
 
   const byName = (a: KObject, b: KObject) => a.metadata.name.localeCompare(b.metadata.name)
@@ -34,8 +31,11 @@ export const useUsb = defineStore('atomic-usb', () => {
     claims,
     devicesSynced: devicesWatch.synced,
     devicesError: devicesWatch.error,
-    claimsSynced: claimsWatch.synced,
+    retryDevices: devicesWatch.retry,
+    // Watching nothing yet is not the same as having seen that there is nothing.
+    claimsSynced: computed(() => listsClaims.value !== undefined && claimsWatch.synced.value),
     claimsError: claimsWatch.error,
+    retryClaims: claimsWatch.retry,
   }
 })
 
@@ -51,10 +51,24 @@ export function deviceLabel(device: KObject): string {
   return product ? `${product} (${device.spec?.vendorId}:${device.spec?.productId})` : `${device.spec?.vendorId}:${device.spec?.productId}`
 }
 
+/** Who has it: a VM, or for a claim without one the program outside the cluster it is leased to. */
+export const holderOf = ({ namespace, claim, vmName, consumer }: { namespace: string; claim: string; vmName?: string; consumer?: string }) => (vmName ? `${namespace}/${vmName}` : consumer || `${namespace}/${claim}`)
+export const claimHolder = ({ metadata, spec }: KObject) => holderOf({ namespace: metadata.namespace!, claim: metadata.name, vmName: spec?.vmName, consumer: spec?.external?.consumer })
+
+/** A device with a serial of its own is known again wherever it is plugged in. */
+export const followable = (device: KObject | null) => !!device?.spec?.serial && !!device.spec.identity?.startsWith('Serial')
+
+const claims = (verb: string, namespace?: string) => can({ verb, group: 'atomicusb.safewords.io', resource: 'usbdeviceclaims', namespace }) !== false
+/** Attaching creates a claim, detaching deletes one. Not known yet counts as allowed. */
+export const canAttach = (namespace?: string) => claims('create', namespace)
+export const canDetach = (namespace?: string) => claims('delete', namespace)
+/** Whether there is any namespace whose machines may be given a device. */
+export const canAttachSomewhere = () => canAttach() || useInventory().reachableNamespaces.some(canAttach)
+
 export async function detachClaim(claim: KObject) {
   const ok = await confirm({
     title: 'Detach USB device',
-    message: `Detach ${claim.status?.deviceName ?? claim.metadata.name} from ${claim.metadata.namespace}/${claim.spec?.vmName}? The claim is deleted and the device released.`,
+    message: `Detach ${claim.status?.deviceName ?? claim.metadata.name} from ${claimHolder(claim)}? The claim is deleted and the device is released. A running guest sees it unplugged.`,
     confirmText: 'Detach',
     danger: true,
   })

@@ -6,6 +6,7 @@
  */
 import { dump, load } from 'js-yaml'
 import type { KObject } from '@/api/types'
+import { parseIp } from './ip'
 
 /** On the VM's `spec.template.metadata`, so every VMI carries it. */
 export const SPEC_ANNOTATION = 'kubevirt-webgui/offsubnet-nat'
@@ -43,12 +44,18 @@ export interface NatStatus {
   interfaces: NatInterfaceStatus[]
 }
 
+const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
+const texts = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v) => typeof v === 'string') : [])
+
+/** People write this annotation by hand too: what is not an entry is left out, and one range alone is a list of one. */
 export function readEntries(vm: KObject | null | undefined): NatEntry[] {
   const text = vm?.spec?.template?.metadata?.annotations?.[SPEC_ANNOTATION]
   if (!text) return []
   try {
     const parsed = load(text)
-    return Array.isArray(parsed) ? (parsed as NatEntry[]) : []
+    return (Array.isArray(parsed) ? parsed : [])
+      .filter((e) => isObject(e) && typeof e.interface === 'string')
+      .map((e) => ({ ...e, clients: typeof e.clients === 'string' ? splitRanges(e.clients) : texts(e.clients) }))
   } catch {
     return []
   }
@@ -58,7 +65,8 @@ export function readStatus(vmi: KObject | null | undefined): NatStatus | null {
   const text = vmi?.metadata?.annotations?.[STATUS_ANNOTATION]
   if (!text) return null
   try {
-    return JSON.parse(text) as NatStatus
+    const parsed = JSON.parse(text)
+    return isObject(parsed) ? ({ ...parsed, interfaces: Array.isArray(parsed.interfaces) ? parsed.interfaces.filter(isObject) : [] } as unknown as NatStatus) : null
   } catch {
     return null
   }
@@ -75,10 +83,8 @@ export function writeEntries(entries: NatEntry[]): string | null {
   return dump(clean, { flowLevel: 2, lineWidth: -1 })
 }
 
-const IPV4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/
-
 export function isIpv4(text: string): boolean {
-  return IPV4.test(text.trim())
+  return parseIp(text.trim())?.bits === 32
 }
 
 export function isCidr(text: string): boolean {
@@ -92,7 +98,7 @@ export function isMac(text: string): boolean {
 
 /** Split "10.1.0.0/24, 10.2.0.0/24" (commas, spaces, newlines). */
 export function splitRanges(text: string): string[] {
-  return text.split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean)
+  return text.split(/[\s,;]+/).filter(Boolean)
 }
 
 export function problems(e: NatEntry): string[] {
@@ -117,7 +123,7 @@ export interface RangePreset {
 export function loadPresets(): RangePreset[] {
   try {
     const parsed = JSON.parse(localStorage.getItem(PRESETS_KEY) ?? '[]')
-    return Array.isArray(parsed) ? parsed : []
+    return (Array.isArray(parsed) ? parsed : []).filter((p) => isObject(p) && typeof p.name === 'string').map((p) => ({ name: p.name, clients: texts(p.clients) }))
   } catch {
     return []
   }
