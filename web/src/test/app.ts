@@ -45,7 +45,7 @@ export async function startApp({ objects = usualObjects, session = 'signed-in', 
   resetWatches()
   resetAccess()
   gateway.closeAllSubscriptions()
-  if (gateway.state.value !== 'closed') sockets.find((s) => new URL(s.url).pathname === '/ws')?.drop()
+  if (gateway.state.value !== 'closed') sockets.findLast((s) => new URL(s.url).pathname === '/ws')?.drop()
   if (pinia) disposePinia(pinia)
   resetSockets()
   Object.assign(registry, { plugins: [], kinds: {}, panels: [], actions: [], treeViews: [], createItems: [], settings: [] })

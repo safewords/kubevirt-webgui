@@ -23,7 +23,7 @@ export const panel = (component: Component, on: On) => (args: { on?: On } & Reco
     setup() {
       const { on: other, ...props } = args
       const { ctx } = useObjectContext(other ?? on)
-      return () => h('main', { class: 'h-full overflow-auto' }, ctx.synced ? [h('h1', { class: 'sr-only' }, ctx.name || 'Datacenter'), h(component, { ...props, ctx })] : [])
+      return () => h('main', { class: 'h-full overflow-auto', tabindex: 0 }, ctx.synced ? [h('h1', { class: 'sr-only' }, ctx.name || 'Datacenter'), h(component, { ...props, ctx })] : [])
     },
   })
 

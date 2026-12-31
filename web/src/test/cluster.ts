@@ -121,16 +121,20 @@ export class Cluster {
   }
 
   replace(selection: Selection, body: KObject, dryRun = false): KObject {
-    const existing = this.get(selection)
-    if (body.metadata.resourceVersion && body.metadata.resourceVersion !== existing.metadata.resourceVersion) {
-      throw { code: 'Conflict', status: 409, message: `Operation cannot be fulfilled on ${selection.resource} "${selection.name}": the object has been modified; please apply your changes to the latest version and try again` }
-    }
-    return dryRun ? copy(body) : this.put(existing, copy(body))
+    return this.save(selection, copy(body), dryRun)
   }
 
   patch(selection: Selection, patch: unknown, type = 'merge', dryRun = false): KObject {
+    const existing = copy(this.get(selection))
+    return this.save(selection, type === 'json' ? jsonPatch(existing, patch as never) : mergePatch(existing, patch), dryRun)
+  }
+
+  /** Refused when it was made from an older version than the one there is. */
+  private save(selection: Selection, next: KObject, dryRun: boolean): KObject {
     const existing = this.get(selection)
-    const next = type === 'json' ? jsonPatch(copy(existing), patch as never) : mergePatch(copy(existing), patch)
+    if (next.metadata.resourceVersion && next.metadata.resourceVersion !== existing.metadata.resourceVersion) {
+      throw { code: 'Conflict', status: 409, message: `Operation cannot be fulfilled on ${selection.resource} "${selection.name}": the object has been modified; please apply your changes to the latest version and try again` }
+    }
     return dryRun ? next : this.put(existing, next)
   }
 

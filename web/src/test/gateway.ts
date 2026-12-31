@@ -67,7 +67,7 @@ export function setScenario(scenario: Scenario = {}) {
   cluster = new Cluster(scenario.objects ?? [])
   answers = { ...defaults, ...scenario.gateway }
   denied = scenario.denied ?? []
-  tasks = scenario.tasks ?? []
+  tasks = structuredClone(scenario.tasks ?? [])
   taskListeners = new Set()
   unknown = []
   asked.length = 0
@@ -125,7 +125,7 @@ export function finishTask(id: string, status: TaskInfo['status'] = 'ok', messag
   announceTask({ ...task, status, message, endedAt: Date.now() }, { ts: Date.now(), text: status === 'ok' ? 'TASK OK' : `TASK ERROR: ${message}` })
 }
 
-const asTask = (kind: string): Answer => ({ params }) => startTask(kind, { kind: kind.startsWith('node.') ? 'node' : kind.startsWith('datavolume.') ? 'disk' : 'vm', namespace: params.namespace, name: params.name ?? params.vm?.metadata?.name })
+const asTask = (kind: string): Answer => ({ params }) => startTask(kind, { kind: kind.startsWith('node.') ? 'Node' : kind.startsWith('datavolume.') ? 'DataVolume' : 'VirtualMachine', namespace: params.namespace, name: params.name ?? params.vm?.metadata?.name })
 
 // --- what the server knows by itself ---------------------------------------------
 
