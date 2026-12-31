@@ -14,7 +14,7 @@ import { copyText } from '@/util/clipboard'
 const props = defineProps<{ object: KObject | null; resourceRef?: Ref | null; readonly?: boolean }>()
 
 const editing = ref(false)
-const text = ref('')
+const text = ref(render(props.object))
 const error = ref<string | null>(null)
 const busy = ref(false)
 const validated = ref(false)
@@ -26,18 +26,23 @@ function render(object: KObject | null) {
   return dump(copy, { lineWidth: 140, noRefs: true, sortKeys: false })
 }
 
+const nameOf = (object: KObject | null | undefined) => (object ? `${object.kind} ${object.metadata.name}` : '')
+
 watch(
   () => props.object,
-  (object) => {
-    if (!editing.value) text.value = render(object)
+  (object, before) => {
+    // An edit in progress is kept, unless nothing was typed yet or it was of another object.
+    const untouched = text.value === render(before ?? null)
+    if (before && object && nameOf(before) !== nameOf(object)) reset()
+    else if (!editing.value || untouched) text.value = render(object)
   },
-  { immediate: true },
 )
 
 // What the server accepted is what was there then, not what was typed since.
 watch(text, () => (validated.value = false))
 
-const target = computed(() => props.resourceRef ?? (props.object ? refFor(props.object) : null))
+const target = computed(() => props.object && (props.resourceRef ?? refFor(props.object)))
+const deleted = computed(() => editing.value && !props.object)
 const stale = computed(() => {
   if (!editing.value || !props.object || render(props.object) === text.value) return false
   // Half-typed YAML does not parse; that is not a conflict, and a computed must not throw.
@@ -50,7 +55,8 @@ const stale = computed(() => {
 
 function parse(): KObject {
   const parsed = load(text.value) as KObject
-  if (!parsed || typeof parsed !== 'object' || !parsed.metadata?.name) throw new Error('the document needs metadata.name')
+  if (!parsed || typeof parsed !== 'object' || !parsed.metadata?.name) throw new Error('The document needs metadata.name.')
+  if (parsed.metadata.name !== props.object!.metadata.name) throw new Error(`The name of an object cannot be changed. This is ${nameOf(props.object)}.`)
   return parsed
 }
 
@@ -74,7 +80,7 @@ async function save() {
   try {
     const body = parse()
     const saved = await k8s.replace({ ...target.value!, name: body.metadata.name }, body)
-    toast('success', 'Saved', `${body.kind ?? 'Object'} ${body.metadata.name} updated`)
+    toast('success', 'Saved', `${nameOf(props.object ?? saved)} updated`)
     editing.value = false
     // The watch may have been faster than this answer. If not, it is still at the version edited.
     text.value = render(props.object?.metadata.resourceVersion === body.metadata.resourceVersion ? saved : props.object)
@@ -104,17 +110,19 @@ async function copy() {
         <button v-if="!readonly && target" class="btn" @click="editing = true"><Fa :icon="faPenToSquare" /> Edit</button>
       </template>
       <template v-else>
-        <button class="btn" :disabled="busy" @click="validate"><Fa :icon="faCheck" /> Validate (dry run)</button>
-        <button class="btn btn-primary" :disabled="busy" @click="save"><Fa :icon="faFloppyDisk" /> Save</button>
+        <button class="btn" :disabled="busy || deleted" @click="validate"><Fa :icon="faCheck" /> Validate (dry run)</button>
+        <button class="btn btn-primary" :disabled="busy || deleted" @click="save"><Fa :icon="faFloppyDisk" /> Save</button>
         <button class="btn" :disabled="busy" @click="reset"><Fa :icon="faRotateLeft" /> Discard</button>
         <span v-if="validated" class="text-ok"><Fa :icon="faCheck" /> The API server accepts this</span>
       </template>
-      <button class="btn btn-ghost ml-auto" @click="copy"><Fa :icon="faCopy" /> Copy</button>
+      <button v-if="text" class="btn btn-ghost ml-auto" @click="copy"><Fa :icon="faCopy" /> Copy</button>
     </div>
+    <Notice v-if="deleted" kind="warning">This object was deleted while you were editing, so there is nothing left to save to. Copy your text if you still need it.</Notice>
     <Notice v-if="stale" kind="warning">The object changed on the server while you were editing. Saving will fail with a conflict; discard to reload it.</Notice>
     <Notice v-if="error" kind="error">{{ error }}</Notice>
-    <div class="min-h-0 flex-1">
-      <YamlEditor v-model="text" :label="`${object?.kind ?? 'Object'} ${object?.metadata.name ?? ''} as YAML`" :readonly="!editing || busy" />
+    <Notice v-if="!object && !editing" kind="empty">There is no object to show.</Notice>
+    <div v-else class="min-h-0 flex-1">
+      <YamlEditor v-model="text" :label="`${nameOf(object) || 'The deleted object'} as YAML`" :readonly="!editing || busy" />
     </div>
   </div>
 </template>
