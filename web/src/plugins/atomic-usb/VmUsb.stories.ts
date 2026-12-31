@@ -33,6 +33,30 @@ export const Attached: Story = {
   },
 }
 
+/** A running guest gets it at once, and a device with a serial is followed. */
+export const AttachOne: Story = {
+  async play({ canvas }) {
+    const drive = await row(canvas, /Backup drive/)
+    await userEvent.click(within(drive).getByRole('button', { name: 'Attach' }))
+    await expect(await screen.findByText(/appears in the running guest right away/)).toBeVisible()
+    await expect(screen.getByText(/follows the device to any node/)).toBeVisible()
+    await confirmIt('Attach')
+    await waitFor(() => expect(calls('usb.attach')).toEqual([{ namespace: NAMESPACE, vm: 'web-1', device: 'usb-1209-0002-0f1e2d3c' }]))
+    await expect(await row(canvas, /web-1-usb-1209-0002-0f1e2d3c.*Pending/)).toBeVisible()
+  },
+}
+
+/** The setting is there, and the machine has been running since before. */
+export const NeedsARestart: Story = {
+  parameters: { app: { objects: () => usbObjects().map((o) => (o.kind === 'VirtualMachineInstance' && o.metadata.name === 'web-1' ? { ...o, spec: { ...o.spec, domain: { ...o.spec.domain, devices: {} } } } : o)) } },
+  async play({ canvas }) {
+    await expect(await canvas.findByText(/the running instance predates it/)).toBeVisible()
+    await userEvent.click(within(await row(canvas, /Backup drive/)).getByRole('button', { name: 'Attach' }))
+    await expect(await screen.findByText(/appears in the guest after the VM is restarted/)).toBeVisible()
+    await confirmIt('Cancel')
+  },
+}
+
 /** Turning it on while the machine runs says that it takes a restart. */
 export const EnableWhileRunning: Story = {
   args: { on: { kind: 'vm', name: 'windows-lab', namespace: 'lab' } },

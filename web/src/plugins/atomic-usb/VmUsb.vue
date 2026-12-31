@@ -10,7 +10,7 @@ import { confirm, run } from '@/services/dialogs'
 import DataTable, { type Column } from '@/components/ui/DataTable.vue'
 import LoadError from '@/components/ui/LoadError.vue'
 import Notice from '@/components/ui/Notice.vue'
-import { useUsb, detachClaim, deviceLabel } from './store'
+import { useUsb, detachClaim, deviceLabel, followable } from './store'
 
 const props = defineProps<{ ctx: ObjectContext }>()
 const usb = useUsb()
@@ -60,9 +60,12 @@ async function enablePassthrough() {
 
 async function attach(device: KObject) {
   if (device.status?.attachedTo) return
+  const when = !props.ctx.related.vmi ? 'when the VM starts' : needsRestart.value ? 'after the VM is restarted' : 'right away'
+  const guest = when === 'right away' ? 'the running guest' : 'the guest'
+  const known = followable(device) ? 'The claim follows the device to any node it is plugged into.' : 'The device has no usable serial, so it is only recognised by its name.'
   const ok = await confirm({
     title: 'Attach USB device',
-    message: `Attach ${deviceLabel(device)} (plugged into ${device.status?.node}) to ${props.ctx.name}? It is hot-plugged into the running guest and follows the device if it is moved to another node.`,
+    message: `Attach ${deviceLabel(device)} (plugged into ${device.status?.node}) to ${props.ctx.namespace}/${props.ctx.name}? It appears in ${guest} ${when}. ${known}`,
     confirmText: 'Attach',
   })
   if (ok) await run('Attach USB device', () => gateway.call('usb.attach', { namespace: props.ctx.namespace, vm: props.ctx.name, device: device.metadata.name }), { openLog: true })

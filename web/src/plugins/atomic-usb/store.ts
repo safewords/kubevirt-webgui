@@ -53,6 +53,9 @@ export function deviceLabel(device: KObject): string {
   return product ? `${product} (${device.spec?.vendorId}:${device.spec?.productId})` : `${device.spec?.vendorId}:${device.spec?.productId}`
 }
 
+/** A device with a serial of its own is known again wherever it is plugged in. */
+export const followable = (device: KObject | null) => !!device?.spec?.serial && String(device.spec.identity ?? '').startsWith('Serial')
+
 export async function detachClaim(claim: KObject) {
   const ok = await confirm({
     title: 'Detach USB device',

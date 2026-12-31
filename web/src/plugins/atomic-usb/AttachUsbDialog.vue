@@ -11,7 +11,7 @@ import { gateway, errorMessage } from '@/api/gateway'
 import { useInventory } from '@/plugins/core/inventory'
 import { openTaskLog } from '@/services/dialogs'
 import { isDnsLabel } from '@/util/format'
-import { deviceLabel, useUsb } from './store'
+import { deviceLabel, followable, useUsb } from './store'
 
 const props = defineProps<{ device?: KObject | null; namespace?: string; vm?: string }>()
 const emit = defineEmits<{ close: [result?: boolean] }>()
@@ -39,7 +39,7 @@ const deviceProblem = computed(() => {
   return null
 })
 const vms = computed(() => inv.vms.map((v) => `${v.metadata.namespace}/${v.metadata.name}`))
-const canFollow = computed(() => !!device.value?.spec?.serial && String(device.value?.spec?.identity ?? '').startsWith('Serial'))
+const canFollow = computed(() => followable(device.value))
 const targetVm = computed(() => {
   const [ns, name] = target.value.split('/')
   return inv.vms.find((v) => v.metadata.namespace === ns && v.metadata.name === name) ?? null
