@@ -110,7 +110,8 @@ function toggleSort(column: Column<T>) {
               :class="column.align === 'right' ? 'text-right' : column.align === 'center' ? 'text-center' : ''"
               :aria-sort="ariaSort(column)"
             >
-              <template v-if="column.sortable === false">{{ column.label }}</template>
+              <span v-if="!column.label" class="sr-only">Actions</span>
+              <template v-else-if="column.sortable === false">{{ column.label }}</template>
               <button v-else type="button" class="h-full cursor-pointer hover:text-fg" @click="toggleSort(column)">
                 {{ column.label }}
                 <Fa
