@@ -34,6 +34,9 @@ watch(
   { immediate: true },
 )
 
+// What the server accepted is what was there then, not what was typed since.
+watch(text, () => (validated.value = false))
+
 const target = computed(() => props.resourceRef ?? (props.object ? refFor(props.object) : null))
 const stale = computed(() => {
   if (!editing.value || !props.object || render(props.object) === text.value) return false
@@ -112,7 +115,7 @@ async function copy() {
     <Notice v-if="stale" kind="warning">The object changed on the server while you were editing. Saving will fail with a conflict; discard to reload it.</Notice>
     <Notice v-if="error" kind="error">{{ error }}</Notice>
     <div class="min-h-0 flex-1">
-      <YamlEditor v-model="text" :label="`${object?.kind ?? 'Object'} ${object?.metadata.name ?? ''} as YAML`" :readonly="!editing" />
+      <YamlEditor v-model="text" :label="`${object?.kind ?? 'Object'} ${object?.metadata.name ?? ''} as YAML`" :readonly="!editing || busy" />
     </div>
   </div>
 </template>
