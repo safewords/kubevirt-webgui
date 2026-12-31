@@ -214,7 +214,7 @@ export async function editMemory(ctx: ObjectContext) {
       { key: 'guest', label: 'Guest memory', type: 'text', placeholder: '4Gi', hint: 'What the guest sees.', validate: (v: string) => validSize(v) },
       { key: 'request', label: 'Memory request (overcommit)', type: 'text', placeholder: 'same as guest', hint: 'Reserve less than the guest sees to overcommit the node. Leave empty to reserve it all.', validate: (v: string) => (v ? validSize(v) : null) },
       { key: 'hugepages', label: 'Hugepages', type: 'select', options: [{ value: '', label: 'None' }, { value: '2Mi', label: '2 MiB' }, { value: '1Gi', label: '1 GiB' }] },
-      { key: 'overhead', label: 'Do not reserve memory for QEMU overhead', type: 'checkbox', hint: 'overcommitGuestOverhead — packs more guests, risks OOM kills.' },
+      { key: 'overhead', label: 'Do not reserve memory for QEMU overhead', type: 'checkbox', hint: 'overcommitGuestOverhead: packs more guests on a node, and risks that some are killed when it runs out of memory.' },
     ],
     submit: (v: Record<string, any>) =>
       updateTemplate(ctx, () => ({
@@ -332,7 +332,7 @@ export async function editDisplay(ctx: ObjectContext) {
     fields: [
       { key: 'graphics', label: 'Graphics device (VNC console)', type: 'checkbox' },
       { key: 'serial', label: 'Serial console', type: 'checkbox' },
-      { key: 'tablet', label: 'USB tablet input', type: 'checkbox', hint: 'Absolute pointer — keeps the VNC mouse in step with yours.' },
+      { key: 'tablet', label: 'USB tablet input', type: 'checkbox', hint: 'Absolute pointer: keeps the VNC mouse in step with yours.' },
     ],
     submit: (v: Record<string, any>) =>
       updateTemplate(ctx, (spec) => {
@@ -535,7 +535,7 @@ export async function removeListDevice(ctx: ObjectContext, list: 'gpus' | 'hostD
 
 export async function setTpm(ctx: ObjectContext, add: boolean) {
   if (!add) {
-    const ok = await confirm({ title: `Remove the TPM from ${ctx.name}`, message: 'Anything sealed to it — BitLocker keys, measured boot — is lost.', confirmText: 'Remove', danger: true })
+    const ok = await confirm({ title: `Remove the TPM from ${ctx.name}`, message: 'Anything sealed to it (BitLocker keys, measured boot) is lost.', confirmText: 'Remove', danger: true })
     if (!ok) return
     await run('Remove TPM', () => updateTemplate(ctx, () => ({ domain: { devices: { tpm: null } } })))
     return

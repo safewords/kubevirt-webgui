@@ -61,15 +61,15 @@ async function editRunStrategy(ctx: ObjectContext) {
         label: 'Run strategy',
         type: 'select',
         options: [
-          { value: 'Always', label: 'Always — keep it running (start at boot, restart on failure)' },
-          { value: 'RerunOnFailure', label: 'RerunOnFailure — restart only if it fails' },
-          { value: 'Once', label: 'Once — run to completion, never restart' },
-          { value: 'Manual', label: 'Manual — only started and stopped by hand' },
-          { value: 'Halted', label: 'Halted — keep it stopped' },
+          { value: 'Always', label: 'Always: keep it running (start at boot, restart on failure)' },
+          { value: 'RerunOnFailure', label: 'RerunOnFailure: restart only if it fails' },
+          { value: 'Once', label: 'Once: run to completion, never restart' },
+          { value: 'Manual', label: 'Manual: only started and stopped by hand' },
+          { value: 'Halted', label: 'Halted: keep it stopped' },
         ],
       },
     ],
-    description: 'Always and Halted start or stop the VM as soon as they are saved.',
+    description: `Always starts ${ctx.name}, and Halted shuts it down, as soon as this is saved.`,
     submit: (v: Record<string, any>) => updateVm(ctx, () => ({ spec: { runStrategy: v.strategy, running: null } })),
   })
   if (result) saved('Run strategy')
@@ -87,10 +87,10 @@ async function editEviction(ctx: ObjectContext) {
         type: 'select',
         options: [
           { value: '', label: 'Cluster default' },
-          { value: 'LiveMigrate', label: 'LiveMigrate — move it, block the drain if it cannot' },
-          { value: 'LiveMigrateIfPossible', label: 'LiveMigrateIfPossible — move it, else shut it down' },
-          { value: 'External', label: 'External — let an outside controller decide' },
-          { value: 'None', label: 'None — shut it down' },
+          { value: 'LiveMigrate', label: 'LiveMigrate: move it, block the drain if it cannot' },
+          { value: 'LiveMigrateIfPossible', label: 'LiveMigrateIfPossible: move it, else shut it down' },
+          { value: 'External', label: 'External: let an outside controller decide' },
+          { value: 'None', label: 'None: shut it down' },
         ],
       },
     ],
@@ -208,7 +208,7 @@ function yamlEditor(field: 'affinity' | 'tolerations', title: string, descriptio
 function summarizePlacement(vm: KObject | null | undefined): string {
   const strict = strictPlacement(vm)
   const text = summarizeSelector(strict.nodeSelector ?? undefined, { affinity: { nodeAffinity: strict.nodeAffinity } })
-  return isSoft(vm) ? `${text} — preferred; any allowed node when it cannot` : text
+  return isSoft(vm) ? `${text} (preferred; any allowed node when it cannot)` : text
 }
 
 function summarizeSelector(selector: Record<string, string> | undefined, spec?: any): string {
@@ -251,7 +251,7 @@ export function optionRows(ctx: ObjectContext): OptionRow[] {
       label: 'Affinity',
       // Emptied rules can leave an empty mapping behind.
       value: Object.keys(spec.affinity ?? {}).filter((k) => Object.keys(spec.affinity[k] ?? {}).length).join(', ') || 'none',
-      edit: yamlEditor('affinity', 'Affinity', 'Node and pod (anti-)affinity rules, as in a pod spec — e.g. keep two replicas of a service on different nodes.', (v) => (v instanceof Object && !Array.isArray(v) ? null : 'Write a mapping, such as nodeAffinity: or podAntiAffinity:')),
+      edit: yamlEditor('affinity', 'Affinity', 'Node and pod (anti-)affinity rules, as in a pod spec. For example: keep two replicas of a service on different nodes.', (v) => (v instanceof Object && !Array.isArray(v) ? null : 'Write a mapping, such as nodeAffinity: or podAntiAffinity:')),
     },
     {
       id: 'tolerations',
