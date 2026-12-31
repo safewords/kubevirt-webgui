@@ -12,8 +12,8 @@ import TagsDialog from './TagsDialog.vue'
 import BootOrderDialog from './BootOrderDialog.vue'
 import PlacementDialog from './PlacementDialog.vue'
 import YamlDialog from './YamlDialog.vue'
-import { disksOf, interfacesOf, validQuantity } from './spec'
-import { updateTemplate, updateVm } from './update'
+import { disksOf, interfacesOf, validCpu, validName, validSize, validWhole } from './spec'
+import { replacing, updateTemplate, updateVm } from './update'
 import { SOFT_ANNOTATION, STRICT_ANNOTATION, isSoft, strictPlacement } from './placement'
 import type { KObject } from '@/api/types'
 
@@ -25,6 +25,9 @@ export interface OptionRow {
   edit: (ctx: ObjectContext) => unknown
 }
 
+/** What a new instance of the VM is made from, as it is now. */
+const specOf = (ctx: ObjectContext) => ctx.object?.spec?.template?.spec ?? {}
+
 const saved = (what: string) => toast('success', what, 'Saved')
 
 export async function editNotes(ctx: ObjectContext) {
@@ -32,7 +35,7 @@ export async function editNotes(ctx: ObjectContext) {
     title: 'Notes',
     icon: faNoteSticky,
     width: '640px',
-    initial: { notes: ctx.object?.metadata.annotations?.[NOTES_ANNOTATION] ?? '' },
+    current: () => ({ notes: ctx.object?.metadata.annotations?.[NOTES_ANNOTATION] ?? '' }),
     fields: [{ key: 'notes', label: 'Notes', type: 'textarea', placeholder: 'What this VM is for, who owns it, how to reach it…', hint: 'Shown on the summary. Stored as an annotation on the VM.' }],
     submit: (v: Record<string, any>) => updateVm(ctx, () => ({ metadata: { annotations: { [NOTES_ANNOTATION]: v.notes.trim() ? v.notes : null } } })),
   })
@@ -45,26 +48,28 @@ export async function editTags(ctx: ObjectContext) {
 }
 
 async function editRunStrategy(ctx: ObjectContext) {
-  const current = runStrategy(ctx.object)
   const result = await openDialog(FormDialog, {
     title: 'Run strategy',
     icon: faPowerOff,
-    initial: { strategy: current === '—' ? 'Halted' : current },
+    current: () => {
+      const strategy = runStrategy(ctx.object)
+      return { strategy: strategy === '—' ? 'Halted' : strategy }
+    },
     fields: [
       {
         key: 'strategy',
         label: 'Run strategy',
         type: 'select',
         options: [
-          { value: 'Always', label: 'Always — keep it running (start at boot, restart on failure)' },
-          { value: 'RerunOnFailure', label: 'RerunOnFailure — restart only if it fails' },
-          { value: 'Once', label: 'Once — run to completion, never restart' },
-          { value: 'Manual', label: 'Manual — only started and stopped by hand' },
-          { value: 'Halted', label: 'Halted — keep it stopped' },
+          { value: 'Always', label: 'Always: keep it running (start at boot, restart on failure)' },
+          { value: 'RerunOnFailure', label: 'RerunOnFailure: restart only if it fails' },
+          { value: 'Once', label: 'Once: run to completion, never restart' },
+          { value: 'Manual', label: 'Manual: only started and stopped by hand' },
+          { value: 'Halted', label: 'Halted: keep it stopped' },
         ],
       },
     ],
-    description: 'Always and Halted start or stop the VM as soon as they are saved.',
+    description: `Always starts ${ctx.name}, and Halted shuts it down, as soon as this is saved.`,
     submit: (v: Record<string, any>) => updateVm(ctx, () => ({ spec: { runStrategy: v.strategy, running: null } })),
   })
   if (result) saved('Run strategy')
@@ -74,7 +79,7 @@ async function editEviction(ctx: ObjectContext) {
   const result = await openDialog(FormDialog, {
     title: 'Eviction strategy',
     icon: faPersonWalkingArrowRight,
-    initial: { strategy: ctx.object?.spec?.template?.spec?.evictionStrategy ?? '' },
+    current: () => ({ strategy: specOf(ctx).evictionStrategy ?? '' }),
     fields: [
       {
         key: 'strategy',
@@ -82,10 +87,10 @@ async function editEviction(ctx: ObjectContext) {
         type: 'select',
         options: [
           { value: '', label: 'Cluster default' },
-          { value: 'LiveMigrate', label: 'LiveMigrate — move it, block the drain if it cannot' },
-          { value: 'LiveMigrateIfPossible', label: 'LiveMigrateIfPossible — move it, else shut it down' },
-          { value: 'External', label: 'External — let an outside controller decide' },
-          { value: 'None', label: 'None — shut it down' },
+          { value: 'LiveMigrate', label: 'LiveMigrate: move it, block the drain if it cannot' },
+          { value: 'LiveMigrateIfPossible', label: 'LiveMigrateIfPossible: move it, else shut it down' },
+          { value: 'External', label: 'External: let an outside controller decide' },
+          { value: 'None', label: 'None: shut it down' },
         ],
       },
     ],
@@ -98,17 +103,16 @@ async function editGrace(ctx: ObjectContext) {
   const result = await openDialog(FormDialog, {
     title: 'Shutdown timeout',
     icon: faHourglassHalf,
-    initial: { seconds: ctx.object?.spec?.template?.spec?.terminationGracePeriodSeconds ?? '' },
+    current: () => ({ seconds: specOf(ctx).terminationGracePeriodSeconds ?? '' }),
     fields: [
       {
         key: 'seconds',
         label: 'Grace period',
         type: 'number',
         min: 0,
-        unit: 'seconds',
         placeholder: '180 (default)',
-        hint: 'How long a shutdown waits for the guest before pulling the plug.',
-        validate: (v: any) => (v === '' || Number(v) >= 0 ? null : 'Zero or more'),
+        hint: 'Seconds a shutdown waits for the guest before pulling the plug.',
+        validate: (v: number | '') => (v === '' ? null : validWhole(v, 0)),
       },
     ],
     submit: (v: Record<string, any>) => updateTemplate(ctx, () => ({ terminationGracePeriodSeconds: v.seconds === '' ? null : Number(v.seconds) })),
@@ -116,15 +120,16 @@ async function editGrace(ctx: ObjectContext) {
   if (result) saved('Shutdown timeout')
 }
 
+const hostLabel = (v: string) => (v.trim() ? validName(v.trim()) : null)
+
 async function editHostname(ctx: ObjectContext) {
-  const spec = ctx.object?.spec?.template?.spec ?? {}
   const result = await openDialog(FormDialog, {
     title: 'Hostname',
     icon: faIdCard,
-    initial: { hostname: spec.hostname ?? '', subdomain: spec.subdomain ?? '' },
+    current: () => ({ hostname: specOf(ctx).hostname ?? '', subdomain: specOf(ctx).subdomain ?? '' }),
     fields: [
-      { key: 'hostname', label: 'Hostname', type: 'text', placeholder: ctx.name, validate: (v: string) => (!v || /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(v) ? null : 'A DNS label') },
-      { key: 'subdomain', label: 'Subdomain', type: 'text', placeholder: 'none', hint: 'With a headless service of the same name, gives the VM <hostname>.<subdomain>.<namespace>.svc.' },
+      { key: 'hostname', label: 'Hostname', type: 'text', placeholder: ctx.name, validate: hostLabel },
+      { key: 'subdomain', label: 'Subdomain', type: 'text', placeholder: 'none', validate: hostLabel, hint: 'With a headless service of the same name, gives the VM <hostname>.<subdomain>.<namespace>.svc.' },
     ],
     submit: (v: Record<string, any>) => updateTemplate(ctx, () => ({ hostname: v.hostname.trim() || null, subdomain: v.subdomain.trim() || null })),
   })
@@ -132,22 +137,19 @@ async function editHostname(ctx: ObjectContext) {
 }
 
 async function editOvercommit(ctx: ObjectContext) {
-  const domain = ctx.object?.spec?.template?.spec?.domain ?? {}
   const result = await openDialog(FormDialog, {
     title: 'Resource requests and limits',
     icon: faGaugeSimpleHigh,
-    initial: {
-      cpuRequest: domain.resources?.requests?.cpu ?? '',
-      cpuLimit: domain.resources?.limits?.cpu ?? '',
-      memoryRequest: domain.resources?.requests?.memory ?? '',
-      memoryLimit: domain.resources?.limits?.memory ?? '',
+    current: () => {
+      const { requests, limits } = specOf(ctx).domain?.resources ?? {}
+      return { cpuRequest: requests?.cpu ?? '', cpuLimit: limits?.cpu ?? '', memoryRequest: requests?.memory ?? '', memoryLimit: limits?.memory ?? '' }
     },
     description: 'What the scheduler reserves on the node, separately from what the guest sees. Requests below the guest size overcommit the node.',
     fields: [
-      { key: 'cpuRequest', label: 'CPU request', type: 'text', placeholder: 'derived from vCPUs', validate: (v: string) => (v ? validQuantity(v) : null) },
-      { key: 'cpuLimit', label: 'CPU limit', type: 'text', placeholder: 'none', validate: (v: string) => (v ? validQuantity(v) : null) },
-      { key: 'memoryRequest', label: 'Memory request', type: 'text', placeholder: 'guest memory', validate: (v: string) => (v ? validQuantity(v) : null) },
-      { key: 'memoryLimit', label: 'Memory limit', type: 'text', placeholder: 'none', validate: (v: string) => (v ? validQuantity(v) : null) },
+      { key: 'cpuRequest', label: 'CPU request', type: 'text', placeholder: 'derived from vCPUs', validate: (v: string) => (v ? validCpu(v) : null) },
+      { key: 'cpuLimit', label: 'CPU limit', type: 'text', placeholder: 'none', validate: (v: string) => (v ? validCpu(v) : null) },
+      { key: 'memoryRequest', label: 'Memory request', type: 'text', placeholder: 'guest memory', validate: (v: string) => (v ? validSize(v) : null) },
+      { key: 'memoryLimit', label: 'Memory limit', type: 'text', placeholder: 'none', validate: (v: string) => (v ? validSize(v) : null) },
     ],
     submit: (v: Record<string, any>) =>
       updateTemplate(ctx, () => ({
@@ -166,7 +168,7 @@ async function editStartStrategy(ctx: ObjectContext) {
   const result = await openDialog(FormDialog, {
     title: 'Start paused',
     icon: faPause,
-    initial: { paused: ctx.object?.spec?.template?.spec?.startStrategy === 'Paused' },
+    current: () => ({ paused: specOf(ctx).startStrategy === 'Paused' }),
     fields: [{ key: 'paused', label: 'Start the VM paused', type: 'checkbox', hint: 'Handy for attaching a debugger or console before the guest runs.' }],
     submit: (v: Record<string, any>) => updateTemplate(ctx, () => ({ startStrategy: v.paused ? 'Paused' : null })),
   })
@@ -177,29 +179,27 @@ async function editPriority(ctx: ObjectContext) {
   const result = await openDialog(FormDialog, {
     title: 'Priority class',
     icon: faFlag,
-    initial: { name: ctx.object?.spec?.template?.spec?.priorityClassName ?? '' },
+    current: () => ({ name: specOf(ctx).priorityClassName ?? '' }),
     fields: [{ key: 'name', label: 'Priority class name', type: 'text', placeholder: 'none', hint: 'Higher-priority guests can preempt lower ones when a node is full.' }],
     submit: (v: Record<string, any>) => updateTemplate(ctx, () => ({ priorityClassName: v.name.trim() || null })),
   })
   if (result) saved('Priority class')
 }
 
-function yamlEditor(field: 'affinity' | 'tolerations', title: string, description: string) {
+function yamlEditor(field: 'affinity' | 'tolerations', title: string, description: string, check: (value: unknown) => string | null) {
   return async (ctx: ObjectContext) => {
     const result = await openDialog(YamlDialog, {
       title,
       description,
-      value: ctx.object?.spec?.template?.spec?.[field] ?? null,
-      // Replace, not merge: null the field first so removed rules go away.
-      submit: async (value: unknown) => {
-        await updateTemplate(ctx, () => ({ [field]: null }))
-        if (value !== null) await updateTemplate(ctx, () => ({ [field]: value }))
-        // Affinity written by hand is taken as the strict placement: soft
-        // placement's saved copy would be stale, so it is switched off.
-        if (field === 'affinity' && isSoft(ctx.object)) {
-          await updateVm(ctx, () => ({ metadata: { annotations: { [SOFT_ANNOTATION]: null, [STRICT_ANNOTATION]: null } } }))
-        }
-      },
+      check,
+      current: () => specOf(ctx)[field],
+      submit: (value: unknown) =>
+        updateVm(ctx, (vm) => ({
+          // Affinity written by hand is taken as the strict placement: soft
+          // placement's saved copy would be stale, so it is switched off.
+          metadata: field === 'affinity' && isSoft(vm) ? { annotations: { [SOFT_ANNOTATION]: null, [STRICT_ANNOTATION]: null } } : {},
+          spec: { template: { spec: { [field]: replacing(vm.spec?.template?.spec?.[field], value) } } },
+        })),
     })
     if (result) saved(title)
   }
@@ -208,7 +208,7 @@ function yamlEditor(field: 'affinity' | 'tolerations', title: string, descriptio
 function summarizePlacement(vm: KObject | null | undefined): string {
   const strict = strictPlacement(vm)
   const text = summarizeSelector(strict.nodeSelector ?? undefined, { affinity: { nodeAffinity: strict.nodeAffinity } })
-  return isSoft(vm) ? `${text} — preferred; any allowed node when it cannot` : text
+  return isSoft(vm) ? `${text} (preferred; any allowed node when it cannot)` : text
 }
 
 function summarizeSelector(selector: Record<string, string> | undefined, spec?: any): string {
@@ -243,21 +243,22 @@ export function optionRows(ctx: ObjectContext): OptionRow[] {
     { id: 'run', icon: faPowerOff, label: 'Run strategy (start at boot)', value: runStrategy(vm), edit: editRunStrategy },
     { id: 'eviction', icon: faPersonWalkingArrowRight, label: 'Eviction strategy', value: spec.evictionStrategy ?? 'cluster default', edit: editEviction },
     { id: 'boot', icon: faListOl, label: 'Boot order', value: bootOrderSummary(spec), edit: (c) => openDialog(BootOrderDialog, { ctx: c }).then((r) => r && saved('Boot order')) },
-    { id: 'grace', icon: faHourglassHalf, label: 'Shutdown timeout', value: spec.terminationGracePeriodSeconds !== undefined ? `${spec.terminationGracePeriodSeconds}s` : 'default (180s)', edit: editGrace },
+    { id: 'grace', icon: faHourglassHalf, label: 'Shutdown timeout', value: spec.terminationGracePeriodSeconds != null ? `${spec.terminationGracePeriodSeconds}s` : 'default (180s)', edit: editGrace },
     { id: 'placement', icon: faLocationDot, label: 'Node placement', value: summarizePlacement(vm), edit: (c) => openDialog(PlacementDialog, { ctx: c }).then((r) => r && saved('Node placement')) },
     {
       id: 'affinity',
       icon: faDiagramProject,
       label: 'Affinity',
-      value: spec.affinity ? Object.keys(spec.affinity).join(', ') : 'none',
-      edit: yamlEditor('affinity', 'Affinity', 'Node and pod (anti-)affinity rules, as in a pod spec — e.g. keep two replicas of a service on different nodes.'),
+      // Emptied rules can leave an empty mapping behind.
+      value: Object.keys(spec.affinity ?? {}).filter((k) => Object.keys(spec.affinity[k] ?? {}).length).join(', ') || 'none',
+      edit: yamlEditor('affinity', 'Affinity', 'Node and pod (anti-)affinity rules, as in a pod spec. For example: keep two replicas of a service on different nodes.', (v) => (v instanceof Object && !Array.isArray(v) ? null : 'Write a mapping, such as nodeAffinity: or podAntiAffinity:')),
     },
     {
       id: 'tolerations',
       icon: faHandHoldingHeart,
       label: 'Tolerations',
       value: spec.tolerations?.length ? `${spec.tolerations.length} rule${spec.tolerations.length === 1 ? '' : 's'}` : 'none',
-      edit: yamlEditor('tolerations', 'Tolerations', 'A list of tolerations, as in a pod spec, to run on tainted nodes.'),
+      edit: yamlEditor('tolerations', 'Tolerations', 'A list of tolerations, as in a pod spec, to run on tainted nodes.', (v) => (Array.isArray(v) ? null : 'Write a list: every toleration starts with a dash')),
     },
     { id: 'hostname', icon: faIdCard, label: 'Hostname', value: `${spec.hostname ?? ctx.name}${spec.subdomain ? `.${spec.subdomain}` : ''}`, edit: editHostname },
     {

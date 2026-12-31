@@ -7,14 +7,11 @@
  * merge patch treats arrays anyway.
  */
 import type { KObject } from '@/api/types'
-import type { ObjectContext } from '@/plugins/registry'
 import { k8s } from '@/api/k8s'
+import { quantity, toDnsLabel } from '@/util/format'
+import { templateSpec } from '@/util/kubevirt'
 
 export const VM_API = 'kubevirt.io/v1'
-
-export function vmRef(ctx: Pick<ObjectContext, 'name' | 'namespace'>) {
-  return { apiVersion: VM_API, resource: 'virtualmachines', namespace: ctx.namespace!, name: ctx.name }
-}
 
 export function copy<T>(value: T): T {
   return value === undefined ? value : JSON.parse(JSON.stringify(value))
@@ -27,15 +24,6 @@ export function patchVm(vm: KObject, patch: Record<string, any>) {
     { ...patch, metadata: { ...(patch.metadata ?? {}), resourceVersion: vm.metadata.resourceVersion } },
     'merge',
   )
-}
-
-/** Merge-patch `spec.template.spec`. */
-export function patchTemplate(vm: KObject, specPatch: Record<string, any>) {
-  return patchVm(vm, { spec: { template: { spec: specPatch } } })
-}
-
-export function template(vm: KObject | null | undefined): any {
-  return vm?.spec?.template?.spec ?? {}
 }
 
 export function disksOf(spec: any): any[] {
@@ -52,20 +40,6 @@ export function interfacesOf(spec: any): any[] {
 
 export function networksOf(spec: any): any[] {
   return spec?.networks ?? []
-}
-
-/** The patch that replaces the device lists given, leaving the others alone. */
-export function devicesPatch(lists: { disks?: any[]; volumes?: any[]; interfaces?: any[]; networks?: any[]; dataVolumeTemplates?: any[] }) {
-  const spec: Record<string, any> = {}
-  const devices: Record<string, any> = {}
-  if (lists.disks) devices.disks = lists.disks
-  if (lists.interfaces) devices.interfaces = lists.interfaces
-  if (Object.keys(devices).length) spec.domain = { devices }
-  if (lists.volumes) spec.volumes = lists.volumes
-  if (lists.networks) spec.networks = lists.networks
-  const patch: Record<string, any> = { spec: { template: { spec } } }
-  if (lists.dataVolumeTemplates) patch.spec.dataVolumeTemplates = lists.dataVolumeTemplates
-  return patch
 }
 
 export type DiskType = 'disk' | 'cdrom' | 'lun'
@@ -86,14 +60,13 @@ export interface VolumeInfo {
   /** The PVC holding the data, for DataVolume and PVC volumes. */
   claim?: string
   dataVolume?: boolean
-  hotpluggable?: boolean
   detail?: string
 }
 
 export function volumeInfo(volume: any): VolumeInfo {
   if (!volume) return { type: 'missing', label: 'no volume' }
-  if (volume.dataVolume) return { type: 'dataVolume', label: 'DataVolume', claim: volume.dataVolume.name, dataVolume: true, hotpluggable: !!volume.dataVolume.hotpluggable }
-  if (volume.persistentVolumeClaim) return { type: 'persistentVolumeClaim', label: 'PVC', claim: volume.persistentVolumeClaim.claimName, hotpluggable: !!volume.persistentVolumeClaim.hotpluggable }
+  if (volume.dataVolume) return { type: 'dataVolume', label: 'DataVolume', claim: volume.dataVolume.name, dataVolume: true }
+  if (volume.persistentVolumeClaim) return { type: 'persistentVolumeClaim', label: 'PVC', claim: volume.persistentVolumeClaim.claimName }
   if (volume.containerDisk) return { type: 'containerDisk', label: 'Container disk', detail: volume.containerDisk.image }
   if (volume.cloudInitNoCloud) return { type: 'cloudInitNoCloud', label: 'Cloud-init (NoCloud)' }
   if (volume.cloudInitConfigDrive) return { type: 'cloudInitConfigDrive', label: 'Cloud-init (ConfigDrive)' }
@@ -123,6 +96,11 @@ export function networkLabel(network: any): string {
   return Object.keys(network).find((k) => k !== 'name') ?? 'unknown'
 }
 
+/** `prefix-suffix` as a valid name, the prefix cut short when it has to be. */
+export function joinedName(prefix: string, suffix: string): string {
+  return `${toDnsLabel(prefix).slice(0, Math.max(0, 62 - suffix.length)).replace(/-+$/, '')}-${suffix}`
+}
+
 /** The next free name like `disk1`, `disk2`, … among `taken`. */
 export function nextName(prefix: string, taken: string[]): string {
   for (let i = 0; ; i++) {
@@ -131,13 +109,34 @@ export function nextName(prefix: string, taken: string[]): string {
   }
 }
 
-export const QUANTITY = /^\d+(\.\d+)?(Ki|Mi|Gi|Ti|Pi|k|M|G|T|P)?$/
+const SIZE = /^\d+(\.\d+)?(Ki|Mi|Gi|Ti|Pi|k|M|G|T|P)?$/
 
-export function validQuantity(value: string): string | null {
-  return QUANTITY.test(value.trim()) ? null : 'Use a Kubernetes quantity, e.g. 2Gi or 512Mi'
+/** Memory, or a disk. `4` would be four bytes, so it is asked about rather than taken. */
+export function validSize(value: string): string | null {
+  const size = value.trim()
+  if (!SIZE.test(size)) return 'Use a number with a unit, e.g. 2Gi or 512Mi'
+  if (quantity(size) >= 1024 ** 2) return null
+  return /^\d+$/.test(size) && Number(size) ? `That is ${size} bytes. Add a unit, e.g. ${size}Gi` : 'Too small'
 }
 
-export const DNS_LABEL = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/
+/** Processor time: `2`, `0.5` or `500m`. */
+export function validCpu(value: string): string | null {
+  return /^\d+(\.\d+)?m?$/.test(value.trim()) && quantity(value) > 0 ? null : 'Use a number of CPUs, e.g. 2 or 500m'
+}
+
+/** A count someone typed: whole, and within what the setting takes. */
+export function validWhole(value: number | '', min: number, max = Infinity): string | null {
+  if (Number.isInteger(value) && Number(value) >= min && Number(value) <= max) return null
+  return `Use a whole number, ${max === Infinity ? `${min} or more` : `from ${min} to ${max}`}`
+}
+
+/** Which other device has a place in the boot order. KubeVirt refuses a second one. */
+export function bootPlaceTaken(spec: any, order: number, except?: string): string | null {
+  const other = [...disksOf(spec).filter((d) => d.name !== except), ...interfacesOf(spec)].find((d) => d.bootOrder === order)
+  return other ? `${other.name} has that place already` : null
+}
+
+const DNS_LABEL = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/
 
 export function validName(value: string): string | null {
   if (!value) return 'A name is required'
@@ -146,3 +145,8 @@ export function validName(value: string): string | null {
 }
 
 export const MAC = /^([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}$/
+
+const devicesOf = (object: KObject | null | undefined) => templateSpec(object).domain?.devices
+/** A VM, or an instance, has both unless it says it does not. */
+export const hasScreen = (object: KObject | null | undefined) => devicesOf(object)?.autoattachGraphicsDevice !== false
+export const hasSerial = (object: KObject | null | undefined) => devicesOf(object)?.autoattachSerialConsole !== false
