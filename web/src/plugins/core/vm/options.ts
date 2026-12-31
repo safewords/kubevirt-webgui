@@ -249,7 +249,8 @@ export function optionRows(ctx: ObjectContext): OptionRow[] {
       id: 'affinity',
       icon: faDiagramProject,
       label: 'Affinity',
-      value: spec.affinity ? Object.keys(spec.affinity).join(', ') : 'none',
+      // Emptied rules can leave an empty mapping behind.
+      value: Object.keys(spec.affinity ?? {}).filter((k) => Object.keys(spec.affinity[k] ?? {}).length).join(', ') || 'none',
       edit: yamlEditor('affinity', 'Affinity', 'Node and pod (anti-)affinity rules, as in a pod spec — e.g. keep two replicas of a service on different nodes.', (v) => (v instanceof Object && !Array.isArray(v) ? null : 'Write a mapping, such as nodeAffinity: or podAntiAffinity:')),
     },
     {

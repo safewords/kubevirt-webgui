@@ -69,3 +69,8 @@ it('refuses a grace period or a host name the cluster would', async () => {
   await edit('hostname', { hostname: ' web ' })
   expect(spec()).toMatchObject({ hostname: 'web' })
 })
+
+it('does not call an empty affinity a rule', async () => {
+  const value = async (affinity: object) => (await screen({ affinity })).row('affinity').value
+  expect([await value({ nodeAffinity: {} }), await value({ nodeAffinity: required, podAffinity: null })]).toEqual(['none', 'nodeAffinity'])
+})

@@ -13,6 +13,8 @@
  * there, and editing the pin while soft edits the strict copy and re-softens.
  */
 import type { KObject } from '@/api/types'
+import { copy } from './spec'
+import { replacing } from './update'
 
 export const HOST = 'kubernetes.io/hostname'
 export const SOFT_ANNOTATION = 'kubevirt-webgui/soft-placement'
@@ -25,8 +27,6 @@ export interface Placement {
   nodeSelector: Record<string, string> | null
   nodeAffinity: any | null
 }
-
-const clone = <T>(v: T): T => (v === undefined || v === null ? v : JSON.parse(JSON.stringify(v)))
 
 export function isSoft(vm: KObject | null | undefined): boolean {
   return vm?.metadata?.annotations?.[SOFT_ANNOTATION] === 'true'
@@ -44,13 +44,13 @@ export function strictPlacement(vm: KObject | null | undefined): Placement {
     }
   }
   const spec = vm?.spec?.template?.spec ?? {}
-  return { nodeSelector: clone(spec.nodeSelector) ?? null, nodeAffinity: clone(spec.affinity?.nodeAffinity) ?? null }
+  return { nodeSelector: copy(spec.nodeSelector) ?? null, nodeAffinity: copy(spec.affinity?.nodeAffinity) ?? null }
 }
 
 /** The same placement with its hostname pins turned into preferences. */
 export function soften(strict: Placement): Placement {
   const nodeSelector = { ...(strict.nodeSelector ?? {}) }
-  const nodeAffinity = clone(strict.nodeAffinity) ?? {}
+  const nodeAffinity = copy(strict.nodeAffinity) ?? {}
   const preferred: any[] = [...(nodeAffinity.preferredDuringSchedulingIgnoredDuringExecution ?? [])]
 
   if (nodeSelector[HOST]) {
@@ -83,28 +83,27 @@ export function soften(strict: Placement): Placement {
   }
 }
 
+/** The hostnames its required node affinity names. */
+export function hostPins(strict: Placement): string[] {
+  const terms: any[] = strict.nodeAffinity?.requiredDuringSchedulingIgnoredDuringExecution?.nodeSelectorTerms ?? []
+  const pins = terms.flatMap((t) => t.matchExpressions ?? []).filter((e) => e.key === HOST && e.operator === 'In')
+  return [...new Set<string>(pins.flatMap((e) => e.values ?? []))]
+}
+
 /** Whether the strict placement pins hostnames at all — without a pin there is nothing to soften. */
 export function hasHostPin(strict: Placement): boolean {
-  if (strict.nodeSelector?.[HOST]) return true
-  const terms: any[] = strict.nodeAffinity?.requiredDuringSchedulingIgnoredDuringExecution?.nodeSelectorTerms ?? []
-  return terms.some((t) => (t.matchExpressions ?? []).some((e: any) => e.key === HOST && e.operator === 'In'))
+  return !!strict.nodeSelector?.[HOST] || hostPins(strict).length > 0
 }
 
 /**
  * The merge patch that gives `vm` the strict placement `strict`, softened or
- * not. Removed selector keys and affinity fields are nulled, since a merge
- * patch would otherwise keep them; pod (anti-)affinity is left alone.
+ * not. What is gone is nulled, since a merge patch would otherwise keep it;
+ * pod (anti-)affinity is left alone.
  */
 export function placementPatch(vm: KObject, strict: Placement, soft: boolean): Record<string, any> {
   const target = soft ? soften(strict) : strict
   const spec = vm.spec?.template?.spec ?? {}
-  const selector: Record<string, string | null> = {}
-  for (const key of Object.keys(spec.nodeSelector ?? {})) if (!target.nodeSelector || !(key in target.nodeSelector)) selector[key] = null
-  Object.assign(selector, target.nodeSelector ?? {})
-
-  const affinityFields = ['requiredDuringSchedulingIgnoredDuringExecution', 'preferredDuringSchedulingIgnoredDuringExecution']
-  const nodeAffinity: Record<string, any> = {}
-  for (const field of affinityFields) nodeAffinity[field] = target.nodeAffinity?.[field] ?? null
+  const others = Object.keys(spec.affinity ?? {}).filter((key) => key !== 'nodeAffinity')
 
   return {
     metadata: {
@@ -115,8 +114,8 @@ export function placementPatch(vm: KObject, strict: Placement, soft: boolean): R
     spec: {
       template: {
         spec: {
-          nodeSelector: Object.keys(selector).length ? selector : null,
-          affinity: { nodeAffinity },
+          nodeSelector: replacing(spec.nodeSelector, target.nodeSelector),
+          affinity: target.nodeAffinity || others.length ? { nodeAffinity: replacing(spec.affinity?.nodeAffinity, target.nodeAffinity) } : null,
         },
       },
     },
