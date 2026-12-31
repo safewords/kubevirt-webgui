@@ -134,3 +134,15 @@ it('grows a disk, from the size already asked for', async () => {
   closeDialog(dialogState.stack[0].id, { size: '80Gi' })
   await vi.waitFor(() => expect(toastState.toasts.at(-1)?.message).toBe('app-root is growing to 80Gi'))
 })
+
+it('leaves a VM without network once its last device is removed', async () => {
+  await machine({ domain: { devices: { interfaces: [{ name: 'default' }, { name: 'lan' }] } }, networks: [{ name: 'default', pod: {} }, { name: 'lan', multus: { networkName: 'vlan-20' } }] })
+  for (const [name, left] of [['lan', undefined], ['default', false]] as const) {
+    const removed = hardware.removeNic(ctx, name)
+    await vi.waitFor(() => expect(dialogState.stack[0]?.props.title).toBe(`Remove network device ${name} from app`))
+    answer()
+    await removed
+    expect(spec().domain.devices.autoattachPodInterface).toBe(left)
+  }
+  expect(spec().networks).toEqual([])
+})

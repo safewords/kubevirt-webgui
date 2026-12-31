@@ -510,13 +510,17 @@ export async function editNic(ctx: ObjectContext, name?: string) {
 }
 
 export async function removeNic(ctx: ObjectContext, name: string) {
-  const ok = await confirm({ title: `Remove network device ${name}`, message: `Remove ${name} from ${ctx.name}? Takes effect when the VM restarts.`, confirmText: 'Remove', danger: true })
+  const ok = await confirm({ title: `Remove network device ${name} from ${ctx.name}`, message: 'Takes effect when the VM restarts.', confirmText: 'Remove', danger: true })
   if (!ok) return
   await run(`Remove network device ${name}`, () =>
-    updateTemplate(ctx, (spec) => ({
-      domain: { devices: { interfaces: interfacesOf(spec).filter((i) => i.name !== name) } },
-      networks: networksOf(spec).filter((n) => n.name !== name),
-    })),
+    updateTemplate(ctx, (spec) => {
+      const interfaces = interfacesOf(spec).filter((i) => i.name !== name)
+      return {
+        // KubeVirt gives a VM without interfaces the pod network, unless told not to.
+        domain: { devices: { interfaces, ...(interfaces.length ? {} : { autoattachPodInterface: false }) } },
+        networks: networksOf(spec).filter((n) => n.name !== name),
+      }
+    }),
   )
 }
 
