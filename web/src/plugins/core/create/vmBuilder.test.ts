@@ -147,6 +147,13 @@ describe('cloud-init', () => {
     expect(parsed({ ciUser: text, ciPassword: text })).toMatchObject({ user: text, password: text })
   })
 
+  it('escapes what YAML refuses or reads as a new line', () => {
+    const password = 'a\u2028b\u2029c\x85d\x7fe\ufefff'
+    const text = cloudInitUserData(model({ ciPassword: password }))
+    expect(text).toContain('password: "a\\u2028b\\u2029c\\u0085d\\u007fe\\ufefff"')
+    expect(parsed({ ciPassword: password }).password).toBe(password)
+  })
+
   it('says only what was filled in', () => {
     expect(cloudInitUserData(model({ ciUser: '', ciGuestAgent: false }))).toBe('#cloud-config\n')
     expect(parsed({ ciUser: '' })).toEqual({ package_update: true, packages: ['qemu-guest-agent'], runcmd: [['systemctl', 'enable', '--now', 'qemu-guest-agent']] })
