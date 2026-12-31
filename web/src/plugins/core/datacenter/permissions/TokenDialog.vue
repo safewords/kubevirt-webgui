@@ -1,7 +1,8 @@
 <script setup lang="ts">
-/** Mint a ServiceAccount token, shown once — Proxmox's "API token" dialog. */
-import { computed, ref } from 'vue'
-import { faKey, faCopy, faTriangleExclamation, faTerminal } from '@fortawesome/free-solid-svg-icons'
+/** Mint a ServiceAccount token, shown once: Proxmox's "API token" dialog. */
+import { computed, nextTick, ref, useId } from 'vue'
+import { faKey, faCopy, faTerminal } from '@fortawesome/free-solid-svg-icons'
+import Field from '@/components/ui/Field.vue'
 import Modal from '@/components/ui/Modal.vue'
 import Notice from '@/components/ui/Notice.vue'
 import { gateway, errorMessage } from '@/api/gateway'
@@ -9,7 +10,7 @@ import { toast } from '@/services/dialogs'
 import { dateTime } from '@/util/format'
 import { copyText } from '@/util/clipboard'
 
-const props = defineProps<{ namespace: string; name: string; server?: string }>()
+const props = defineProps<{ namespace: string; name: string }>()
 const emit = defineEmits<{ close: [] }>()
 
 const EXPIRY = [
@@ -26,6 +27,8 @@ const token = ref<string | null>(null)
 const expires = ref<string | null>(null)
 const error = ref<string | null>(null)
 const busy = ref(false)
+const field = ref<HTMLTextAreaElement | null>(null)
+const kubectl = useId()
 
 async function create() {
   error.value = null
@@ -34,6 +37,8 @@ async function create() {
     const result = await gateway.call<{ token: string; expires: string }>('serviceaccount.token', { namespace: props.namespace, name: props.name, expirationSeconds: expiration.value })
     token.value = result.token
     expires.value = result.expires
+    await nextTick()
+    field.value!.focus()
   } catch (e) {
     error.value = errorMessage(e)
   } finally {
@@ -41,54 +46,47 @@ async function create() {
   }
 }
 
-async function copy(text: string, what: string) {
-  if (await copyText(text)) toast('success', `${what} copied`)
+async function copy() {
+  if (await copyText(token.value!)) toast('success', 'Token copied')
   else toast('error', 'Could not copy', 'The browser blocked clipboard access; select the token in the field and copy it manually.')
 }
 
-const kubeconfigSnippet = computed(() =>
-  token.value
-    ? `kubectl config set-credentials ${props.name}@${props.namespace} --token=<paste token>\nkubectl config set-context ${props.name}@${props.namespace} --cluster=<cluster> --user=${props.name}@${props.namespace} --namespace=${props.namespace}`
-    : '',
-)
+const kubeconfigSnippet = computed(() => `kubectl config set-credentials ${props.name}@${props.namespace} --token=<paste token>\nkubectl config set-context ${props.name}@${props.namespace} --cluster=<cluster> --user=${props.name}@${props.namespace} --namespace=${props.namespace}`)
 </script>
 
 <template>
-  <Modal :title="`Token for ${namespace}/${name}`" :icon="faKey" width="620px" @close="emit('close')">
+  <!-- The token is shown once: only its own button closes the dialog, not Escape or a click beside it. -->
+  <Modal :title="`Token for ${namespace}/${name}`" :icon="faKey" width="620px" :closable="!token && !busy" @close="emit('close')">
     <div class="space-y-3">
       <Notice v-if="error" kind="error">{{ error }}</Notice>
       <template v-if="!token">
         <p class="text-fg-muted">
-          The cluster issues a bound token for this ServiceAccount. It grants whatever the ServiceAccount's role bindings grant, until it expires; it cannot be listed or revoked individually — delete the ServiceAccount to revoke every token.
+          The token can do whatever the role bindings of {{ name }} allow, until it expires. It cannot be listed or withdrawn by itself: to stop it sooner, delete the ServiceAccount, which stops every token of it.
         </p>
-        <div>
-          <label class="label">Expires after</label>
-          <select v-model.number="expiration" class="input w-48">
+        <Field v-slot="f" label="Expires after">
+          <select v-bind="f" v-model.number="expiration" class="input w-48">
             <option v-for="e in EXPIRY" :key="e.seconds" :value="e.seconds">{{ e.label }}</option>
           </select>
-        </div>
+        </Field>
       </template>
       <template v-else>
-        <Notice kind="warning" title="Copy the token now">
-          <Fa :icon="faTriangleExclamation" /> It is not stored anywhere and will not be shown again.
-        </Notice>
-        <div>
-          <label class="label">Token (expires {{ dateTime(expires) }})</label>
-          <div class="flex gap-2">
-            <textarea readonly class="input mono h-28 resize-none break-all" :value="token" @focus="($event.target as HTMLTextAreaElement).select()" />
-            <button class="btn" @click="copy(token!, 'Token')"><Fa :icon="faCopy" /> Copy</button>
+        <Notice kind="warning" title="Copy the token now">It is not stored anywhere and will not be shown again.</Notice>
+        <Field v-slot="f" :label="`Token (expires ${dateTime(expires)})`">
+          <div class="flex items-start gap-2">
+            <textarea v-bind="f" ref="field" readonly class="input mono h-28 resize-none break-all" :value="token" @focus="field!.select()" />
+            <button type="button" class="btn" @click="copy"><Fa :icon="faCopy" /> Copy</button>
           </div>
-        </div>
+        </Field>
         <div>
-          <label class="label"><Fa :icon="faTerminal" /> Use it with kubectl</label>
-          <pre class="mono overflow-auto rounded-md border border-line bg-surface-0 p-2 text-xs">{{ kubeconfigSnippet }}</pre>
+          <h3 :id="kubectl" class="label"><Fa :icon="faTerminal" /> Use it with kubectl</h3>
+          <pre tabindex="0" role="region" :aria-labelledby="kubectl" class="mono overflow-auto rounded-md border border-line bg-surface-0 p-2 text-xs">{{ kubeconfigSnippet }}</pre>
         </div>
         <p class="text-xs text-fg-muted">The same token signs in to this GUI.</p>
       </template>
     </div>
     <template #footer>
-      <button class="btn" @click="emit('close')">{{ token ? 'Done' : 'Cancel' }}</button>
-      <button v-if="!token" class="btn btn-primary" :disabled="busy" @click="create"><Fa :icon="faKey" /> {{ busy ? 'Creating…' : 'Create token' }}</button>
+      <button type="button" class="btn" :disabled="busy" @click="emit('close')">{{ token ? 'Done' : 'Cancel' }}</button>
+      <button v-if="!token" type="button" class="btn btn-primary" :disabled="busy" @click="create"><Fa :icon="faKey" /> {{ busy ? 'Creating…' : 'Create token' }}</button>
     </template>
   </Modal>
 </template>

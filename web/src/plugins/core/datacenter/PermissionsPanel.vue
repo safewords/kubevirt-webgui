@@ -28,10 +28,10 @@ const initial = computed(() => {
 
 <template>
   <div class="space-y-3 p-3">
-    <div class="flex gap-1 border-b border-line pb-2">
-      <button class="btn btn-sm" :class="tab === 'mine' ? 'bg-surface-3' : 'btn-ghost'" @click="tab = 'mine'"><Fa :icon="faUserCheck" /> My permissions</button>
-      <button class="btn btn-sm" :class="tab === 'bindings' ? 'bg-surface-3' : 'btn-ghost'" @click="tab = 'bindings'"><Fa :icon="faUserShield" /> Role bindings</button>
-      <button class="btn btn-sm" :class="tab === 'tokens' ? 'bg-surface-3' : 'btn-ghost'" @click="tab = 'tokens'"><Fa :icon="faKey" /> API tokens</button>
+    <div class="flex flex-wrap gap-1 border-b border-line pb-2">
+      <button type="button" class="btn btn-sm" :class="tab === 'mine' ? 'bg-surface-3' : 'btn-ghost'" :aria-pressed="tab === 'mine'" @click="tab = 'mine'"><Fa :icon="faUserCheck" /> My permissions</button>
+      <button type="button" class="btn btn-sm" :class="tab === 'bindings' ? 'bg-surface-3' : 'btn-ghost'" :aria-pressed="tab === 'bindings'" @click="tab = 'bindings'"><Fa :icon="faUserShield" /> Role bindings</button>
+      <button type="button" class="btn btn-sm" :class="tab === 'tokens' ? 'bg-surface-3' : 'btn-ghost'" :aria-pressed="tab === 'tokens'" @click="tab = 'tokens'"><Fa :icon="faKey" /> API tokens</button>
     </div>
     <MyPermissions v-if="tab === 'mine'" :namespaces="namespaces" :initial="initial" />
     <RoleBindings v-else-if="tab === 'bindings'" :namespaces="namespaces" :initial="initial" />
