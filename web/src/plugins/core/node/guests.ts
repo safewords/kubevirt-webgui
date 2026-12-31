@@ -2,14 +2,15 @@
 import type { KObject } from '@/api/types'
 import { useInventory } from '@/plugins/core/inventory'
 import { can } from '@/stores/access'
+import { liveInstance } from '@/util/kubevirt'
 
 const LIST = { verb: 'list', group: 'kubevirt.io', resource: 'virtualmachineinstances' }
 
-/** The machines here. */
-export const guestsOn = (node: string) => useInventory().vmis.filter((v) => v.status?.nodeName === node)
+/** The machines here, without those that have finished and only wait to be cleaned up. */
+export const guestsOn = (node: string) => useInventory().vmis.filter((v) => v.status?.nodeName === node && liveInstance(v))
 
 /** Whether the machines have been read: before that, "none" means nothing. */
-export const guestsLoaded = () => true
+export const guestsLoaded = () => can(LIST) !== undefined && useInventory().synced
 
 /** Whether this person sees the machines of every namespace, or only of their own. */
 export const seesEveryGuest = () => can(LIST) === true

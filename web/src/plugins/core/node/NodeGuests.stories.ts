@@ -71,6 +71,23 @@ export const OpenOne: Story = {
   },
 }
 
+/** One that has finished is not running, and there is nothing to migrate. */
+export const FinishedIsNotRunning: Story = {
+  async play({ canvas }) {
+    await row(canvas, /mail/)
+    await expect(canvas.getByText('4 running · 3 live-migratable')).toBeVisible()
+    await expect(canvas.queryByRole('row', { name: /finished/ })).toBeNull()
+  },
+}
+
+/** Not read yet is not the same as none. */
+export const Loading: Story = {
+  parameters: { app: { gateway: { 'watch virtualmachineinstances': never } } },
+  async play({ canvas }) {
+    await expect(await canvas.findByText('Loading…')).toBeVisible()
+  },
+}
+
 export const Empty: Story = {
   args: { on: { kind: 'node', name: 'plover' } },
   async play({ canvas }) {
