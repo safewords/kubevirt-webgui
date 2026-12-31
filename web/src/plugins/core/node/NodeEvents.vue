@@ -7,7 +7,7 @@ import { useInventory } from '@/plugins/core/inventory'
 import { useMultiWatch } from '@/stores/watch'
 import { can } from '@/stores/access'
 import DataTable, { type Column } from '@/components/ui/DataTable.vue'
-import Notice from '@/components/ui/Notice.vue'
+import LoadError from '@/components/ui/LoadError.vue'
 import { age, dateTime } from '@/util/format'
 
 const props = defineProps<{ ctx: ObjectContext }>()
@@ -51,8 +51,10 @@ const columns: Column<KObject>[] = [
 
 <template>
   <div class="space-y-2 p-3">
-    <Notice v-if="events.error.value" kind="warning">{{ events.error.value.message }}</Notice>
+    <LoadError v-if="events.error.value" what="the events" :error="events.error.value" @retry="events.retry" />
     <DataTable
+      v-else
+      :label="`Events of ${ctx.name}`"
       :columns="columns"
       :rows="rows"
       :row-key="(e) => e.metadata.uid"
@@ -66,7 +68,7 @@ const columns: Column<KObject>[] = [
       </template>
       <template #cell-time="{ value }"><span class="tabular-nums" :title="dateTime(value as number)">{{ age(value as number) }} ago</span></template>
       <template #cell-type="{ value }"><span :class="value === 'Warning' ? 'text-warn' : 'text-fg-muted'">{{ value }}</span></template>
-      <template #cell-object="{ value }"><span class="text-fg-muted">{{ value }}</span></template>
+      <template #cell-object="{ value }"><span class="text-fg-muted">{{ value ?? '—' }}</span></template>
       <template #cell-message="{ value }"><span class="block max-w-[640px] truncate" :title="value as string">{{ value }}</span></template>
     </DataTable>
   </div>

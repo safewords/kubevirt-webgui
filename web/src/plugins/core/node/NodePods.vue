@@ -1,18 +1,16 @@
 <script setup lang="ts">
 /** The pods on a node — the VMs' launcher pods, and everything else. */
 import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
 import { faDesktop } from '@fortawesome/free-solid-svg-icons'
 import type { ObjectContext } from '@/plugins/registry'
 import type { KObject } from '@/api/types'
 import { useWatch } from '@/stores/watch'
 import DataTable, { type Column } from '@/components/ui/DataTable.vue'
-import Notice from '@/components/ui/Notice.vue'
+import LoadError from '@/components/ui/LoadError.vue'
 import { age } from '@/util/format'
 import { routeTo } from '@/util/nav'
 
 const props = defineProps<{ ctx: ObjectContext }>()
-const router = useRouter()
 
 const pods = useWatch(() => ({ apiVersion: 'v1', resource: 'pods', fieldSelector: `spec.nodeName=${props.ctx.name}` }))
 const show = ref<'all' | 'vms' | 'system'>('all')
@@ -60,9 +58,10 @@ function phaseClass(value: string) {
 
 <template>
   <div class="space-y-2 p-3">
-    <Notice v-if="pods.error.value" kind="warning" title="Pods are not visible">{{ pods.error.value.message }}</Notice>
+    <LoadError v-if="pods.error.value" what="the pods of this node" :error="pods.error.value" @retry="pods.retry" />
     <DataTable
       v-else
+      :label="`Pods on ${ctx.name}`"
       :columns="columns"
       :rows="rows"
       :row-key="(p) => p.metadata.uid"
@@ -72,7 +71,7 @@ function phaseClass(value: string) {
       empty-text="No pods"
     >
       <template #toolbar>
-        <select v-model="show" class="input w-52">
+        <select v-model="show" class="input w-52" aria-label="Which pods">
           <option value="all">All pods ({{ pods.items.value.length }})</option>
           <option value="vms">VM launcher pods ({{ pods.items.value.filter(isLauncher).length }})</option>
           <option value="system">Other pods</option>

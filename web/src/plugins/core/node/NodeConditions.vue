@@ -13,22 +13,22 @@ const images = computed(() => node.value?.status?.images?.length ?? 0)
 <template>
   <div class="space-y-4 p-3">
     <section>
-      <h3 class="panel-title mb-2">Conditions</h3>
+      <h2 class="panel-title mb-2">Conditions</h2>
       <ConditionsTable :conditions="node?.status?.conditions" :good-when-false="['MemoryPressure', 'DiskPressure', 'PIDPressure', 'NetworkUnavailable', 'KernelDeadlock', 'ReadonlyFilesystem']" />
     </section>
     <section class="card">
       <div class="card-header">System</div>
       <dl class="kv p-3">
         <dt>Machine ID</dt>
-        <dd class="mono">{{ info.machineID }}</dd>
+        <dd class="mono">{{ info.machineID || '—' }}</dd>
         <dt>System UUID</dt>
-        <dd class="mono">{{ info.systemUUID }}</dd>
+        <dd class="mono">{{ info.systemUUID || '—' }}</dd>
         <dt>Boot ID</dt>
-        <dd class="mono">{{ info.bootID }}</dd>
+        <dd class="mono">{{ info.bootID || '—' }}</dd>
         <dt>Architecture</dt>
-        <dd>{{ info.architecture }} · {{ info.operatingSystem }}</dd>
+        <dd>{{ [info.architecture, info.operatingSystem].filter(Boolean).join(' · ') || '—' }}</dd>
         <dt>Container runtime</dt>
-        <dd>{{ info.containerRuntimeVersion }}</dd>
+        <dd>{{ info.containerRuntimeVersion || '—' }}</dd>
         <dt>Kube-proxy</dt>
         <dd>{{ info.kubeProxyVersion || '—' }}</dd>
         <dt>Pod CIDRs</dt>
@@ -38,7 +38,7 @@ const images = computed(() => node.value?.status?.images?.length ?? 0)
         <dt>Created</dt>
         <dd>{{ dateTime(node?.metadata.creationTimestamp) }}</dd>
         <dt>Schedulable</dt>
-        <dd :class="node?.spec?.unschedulable ? 'text-warn' : 'text-ok'">{{ node?.spec?.unschedulable ? 'no — cordoned for maintenance' : 'yes' }}</dd>
+        <dd :class="node?.spec?.unschedulable ? 'text-warn' : 'text-ok'">{{ node?.spec?.unschedulable ? 'no, cordoned for maintenance' : 'yes' }}</dd>
       </dl>
     </section>
   </div>

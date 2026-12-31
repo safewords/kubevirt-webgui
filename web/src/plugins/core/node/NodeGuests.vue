@@ -13,12 +13,13 @@ import StateBadge from '@/components/ui/StateBadge.vue'
 import { addresses, isTrue, condition, memoryBytes, vcpus, vmState } from '@/util/kubevirt'
 import { age, bytes } from '@/util/format'
 import { routeTo } from '@/util/nav'
+import { count, guestsLoaded, guestsOn } from './guests'
 
 const props = defineProps<{ ctx: ObjectContext }>()
 const inv = useInventory()
 const router = useRouter()
 
-const guests = computed(() => inv.vmis.filter((v) => v.status?.nodeName === props.ctx.name))
+const guests = computed(() => guestsOn(props.ctx.name))
 const vmFor = (vmi: KObject) => inv.vms.find((vm) => vm.metadata.namespace === vmi.metadata.namespace && vm.metadata.name === vmi.metadata.name) ?? null
 
 const columns: Column<KObject>[] = [
@@ -30,13 +31,15 @@ const columns: Column<KObject>[] = [
   { key: 'ip', label: 'IP addresses', value: (v) => addresses(v).join(', ') },
   { key: 'migratable', label: 'Live migratable', value: (v) => (isTrue(v, 'LiveMigratable') ? 'yes' : 'no') },
   { key: 'uptime', label: 'Uptime', value: (v) => Date.parse(condition(v, 'Ready')?.lastTransitionTime ?? v.metadata.creationTimestamp ?? '') || 0 },
-  { key: 'actions', label: '', sortable: false, value: () => '' },
+  { key: 'actions', label: 'Action', sortable: false, value: () => '' },
 ]
 
 const migratable = computed(() => guests.value.filter((v) => isTrue(v, 'LiveMigratable')))
 
+const mayMigrate = (vmi: KObject) => can({ verb: 'create', group: 'kubevirt.io', resource: 'virtualmachineinstancemigrations', namespace: vmi.metadata.namespace }) === true
+
 async function migrate(vmi: KObject) {
-  const ok = await confirm({ title: 'Migrate', message: `Live-migrate ${vmi.metadata.namespace}/${vmi.metadata.name} off ${props.ctx.name}? The scheduler picks the target node.`, confirmText: 'Migrate' })
+  const ok = await confirm({ title: 'Migrate', message: `Live-migrate ${vmi.metadata.namespace}/${vmi.metadata.name} off ${props.ctx.name}? It keeps running while it moves. The scheduler picks the target node.`, confirmText: 'Migrate' })
   if (ok) await run(`Migrate ${vmi.metadata.name}`, () => vmApi.migrate(vmi.metadata.namespace!, vmi.metadata.name))
 }
 
@@ -44,7 +47,7 @@ async function migrateAll() {
   const list = migratable.value
   const ok = await confirm({
     title: 'Migrate all guests',
-    message: `Start live migrations for ${list.length} guest(s) on ${props.ctx.name}? The node stays schedulable, so use Drain to keep new VMs off it.`,
+    message: `Start ${count(list.length, 'live migration')} off ${props.ctx.name}? The VMs keep running while they move.\n\nThe node stays schedulable, so use Drain to keep new VMs off it.`,
     confirmText: 'Migrate all',
   })
   if (!ok) return
@@ -55,9 +58,11 @@ async function migrateAll() {
 <template>
   <div class="p-3">
     <DataTable
+      :label="`Guests on ${ctx.name}`"
       :columns="columns"
       :rows="guests"
       :row-key="(v) => v.metadata.uid"
+      :loading="!guestsLoaded()"
       filterable
       :default-sort="{ key: 'name', dir: 'asc' }"
       empty-text="No guests are running on this node"
@@ -65,10 +70,7 @@ async function migrateAll() {
     >
       <template #toolbar>
         <span class="text-fg-muted">{{ guests.length }} running · {{ migratable.length }} live-migratable</span>
-        <button class="btn" :disabled="!migratable.length" @click="migrateAll"><Fa :icon="faArrowRightArrowLeft" /> Migrate all</button>
-      </template>
-      <template #cell-name="{ row }">
-        <RouterLink class="font-medium hover:text-accent" :to="routeTo({ kind: 'vm', name: row.metadata.name, namespace: row.metadata.namespace })">{{ row.metadata.name }}</RouterLink>
+        <button type="button" class="btn" :disabled="!migratable.length" @click="migrateAll"><Fa :icon="faArrowRightArrowLeft" /> Migrate all</button>
       </template>
       <template #cell-state="{ value }"><StateBadge :state="value as string" /></template>
       <template #cell-memory="{ value }">{{ bytes(value as number) }}</template>
@@ -78,11 +80,7 @@ async function migrateAll() {
       </template>
       <template #cell-uptime="{ value }">{{ (value as number) ? age(value as number) : '—' }}</template>
       <template #cell-actions="{ row }">
-        <button
-          class="btn btn-sm"
-          :disabled="!isTrue(row, 'LiveMigratable') || can({ verb: 'create', group: 'kubevirt.io', resource: 'virtualmachineinstancemigrations', namespace: row.metadata.namespace }) !== true"
-          @click.stop="migrate(row)"
-        >
+        <button type="button" class="btn btn-sm" :disabled="!isTrue(row, 'LiveMigratable') || !mayMigrate(row)" @click.stop="migrate(row)">
           <Fa :icon="faArrowRightArrowLeft" /> Migrate
         </button>
       </template>
