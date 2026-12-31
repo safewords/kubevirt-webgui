@@ -4,7 +4,7 @@
  */
 import type { KObject } from '@/api/types'
 import { startTask, type Answer } from '../gateway'
-import { ago, condition, dataVolume, DAY, HOUR, merge, pvc } from './objects'
+import { ago, condition, dataVolume, DAY, HOUR, merge, NAMESPACE, pvc } from './objects'
 
 export const GIB = 1024 ** 3
 export const LIBRARY = 'images'
@@ -63,3 +63,21 @@ export const failingImport: Answer = ({ params }) => ({
     hint: 'The server has no file at this address. Check the URL.',
   },
 })
+
+/** A CSI snapshot of a disk. */
+export const volumeSnapshot = (name: string, disk: string, extra: object = {}): KObject =>
+  merge(
+    {
+      apiVersion: 'snapshot.storage.k8s.io/v1',
+      kind: 'VolumeSnapshot',
+      metadata: { name, namespace: NAMESPACE, uid: `volumesnapshot-${name}`, creationTimestamp: ago(2 * DAY) },
+      spec: { source: { persistentVolumeClaimName: disk }, volumeSnapshotClassName: 'fast-snapshots' },
+      status: { readyToUse: true, restoreSize: '40Gi', creationTime: ago(2 * DAY) },
+    },
+    extra,
+  ) as KObject
+export const snapshotClass = (name: string): KObject => ({ apiVersion: 'snapshot.storage.k8s.io/v1', kind: 'VolumeSnapshotClass', metadata: { name, uid: `volumesnapshotclass-${name}` }, driver: 'rbd.csi.ceph.com', deletionPolicy: 'Delete' })
+
+/** A pod CDI runs to fill a disk. */
+export const workerPod = (name: string, extra: object = {}): KObject =>
+  merge({ apiVersion: 'v1', kind: 'Pod', metadata: { name, namespace: NAMESPACE, uid: `pod-${name}`, creationTimestamp: ago(HOUR), labels: { app: 'containerized-data-importer' } }, status: { phase: 'Running' } }, extra) as KObject
