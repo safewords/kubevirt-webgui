@@ -43,6 +43,7 @@ signed-in user's own Kubernetes credential.
 |---|---|
 | [Architecture](architecture.md) | how the two halves fit together, watches, discovery, what is deliberately absent |
 | [Development](development.md) | the dev loop, the checks CI runs, the e2e suite, building the image, releasing |
+| [Storybook](features/storybook.md) | every component in every state, how it is tested, the commit hook |
 | [Troubleshooting](troubleshooting.md) | what to check when something is missing, refused, stuck or slow |
 
 ## The short version

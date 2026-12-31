@@ -41,7 +41,6 @@ export default {
     // The app has one connection and one set of stores, so on a docs page each
     // story gets a frame of its own.
     docs: { story: { inline: false, height: '520px' } },
-    options: { storySort: { order: ['Guide', 'Views', 'Layout', 'UI', '*'] } },
     viewport: { options: { phone: { name: 'Phone', styles: { width: '375px', height: '812px' }, type: 'mobile' }, phone320: { name: 'Small phone', styles: { width: '320px', height: '640px' }, type: 'mobile' } } },
   },
   decorators: [
