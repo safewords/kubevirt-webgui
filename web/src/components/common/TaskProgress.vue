@@ -7,7 +7,7 @@ import { bytes, duration } from '@/util/format'
 
 const props = withDefaults(defineProps<{ progress: TaskProgress; compact?: boolean }>(), { compact: false })
 
-const fraction = computed(() => (props.progress.total ? props.progress.done / props.progress.total : null))
+const fraction = computed(() => (props.progress.total ? Math.min(1, props.progress.done / props.progress.total) : null))
 const amount = (n: number) => (props.progress.unit === 'bytes' ? bytes(n) : n.toLocaleString())
 const figures = computed(() => {
   const { done, total, rate } = props.progress
