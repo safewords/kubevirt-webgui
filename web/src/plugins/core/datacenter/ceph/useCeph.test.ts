@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { gateway } from '@/api/gateway'
-import { cephOsds, cephStatus, degradedStatus, promOsd, unreachable } from '@/test/fixtures/ceph'
-import { ceph, checkHelp, headline, refreshCeph, refreshSoon, shareInPlace, useCephPolling } from './useCeph'
+import { cephHistory, cephOsds, cephStatus, degradedStatus, promOsd, unreachable } from '@/test/fixtures/ceph'
+import { ceph, checkHelp, count, headline, historyWindowMs, latencyPoints, ms, ops, points, rate, refreshCeph, refreshSoon, shareInPlace, useCephPolling } from './useCeph'
 
 /** The server, answering `ceph.status` one request at a time, when told to. */
 const waiting: Array<{ resolve: (value: unknown) => void; reject: (error: unknown) => void }> = []
@@ -185,5 +185,36 @@ describe('the headline', () => {
 
   it('has something to say about a check it does not know', () => {
     expect(checkHelp('NEW_CHECK')).toMatchObject({ title: 'NEW_CHECK', urgency: 'soon' })
+  })
+})
+
+describe('figures', () => {
+  it('writes rates from bytes to tebibytes', () => {
+    expect([null, 512, 2048, 20 * 1024 ** 2, 3 * 1024 ** 3, 2 * 1024 ** 4, 5000 * 1024 ** 4].map(rate)).toEqual(['0 B/s', '512 B/s', '2.0 KiB/s', '20 MiB/s', '3.0 GiB/s', '2.0 TiB/s', '5000 TiB/s'])
+  })
+
+  it('writes operations, counts and latency short', () => {
+    expect([undefined, 3.21, 42.4, 1500, 2_400_000].map(ops)).toEqual(['0.0', '3.2', '42', '1.5k', '2.4M'])
+    expect(count(null)).toBe('0')
+    expect(count(1_260_000)).toBe((1_260_000).toLocaleString())
+    expect([2.34, 118.4].map(ms)).toEqual(['2.3 ms', '118 ms'])
+  })
+
+  it('turns history columns into points, leaving out what was not measured', () => {
+    const history = cephHistory({}, 5)
+    expect(points(history, 'usedBytes')).toHaveLength(5)
+    expect(points({ ...history, usedBytes: [] }, 'usedBytes')[0].value).toBe(0)
+    expect(points(undefined, 'usedBytes')).toEqual([])
+    expect(latencyPoints(history, 0)).toHaveLength(4)
+    expect(latencyPoints(history, 99)).toEqual([])
+    expect(latencyPoints(undefined, 0)).toEqual([])
+  })
+
+  it('shows at least 15 minutes and at most 6 hours', () => {
+    const MIN = 60_000
+    expect(historyWindowMs(undefined)).toBe(15 * MIN)
+    expect(historyWindowMs(cephHistory({}, 10))).toBe(15 * MIN)
+    expect(historyWindowMs(cephHistory({}, 121))).toBeCloseTo(66 * MIN, -3)
+    expect(historyWindowMs(cephHistory({}, 2000))).toBe(360 * MIN)
   })
 })

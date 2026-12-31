@@ -204,7 +204,7 @@ export const FLAGS: Array<{ name: string; label: string; meaning: string }> = [
 export function rate(bytesPerSec: number | null | undefined): string {
   const v = bytesPerSec ?? 0
   if (v < 1024) return `${v.toFixed(0)} B/s`
-  const units = ['KiB/s', 'MiB/s', 'GiB/s']
+  const units = ['KiB/s', 'MiB/s', 'GiB/s', 'TiB/s']
   let n = v / 1024
   let i = 0
   while (n >= 1024 && i < units.length - 1) {
@@ -216,7 +216,7 @@ export function rate(bytesPerSec: number | null | undefined): string {
 
 export function ops(v: number | null | undefined): string {
   const n = v ?? 0
-  return n >= 1000 ? `${(n / 1000).toFixed(1)}k` : n >= 10 ? n.toFixed(0) : n.toFixed(1)
+  return n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : n >= 10 ? n.toFixed(0) : n.toFixed(1)
 }
 
 export function count(v: number | null | undefined): string {
