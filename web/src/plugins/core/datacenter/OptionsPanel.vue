@@ -103,8 +103,7 @@ function fromObject(object: KObject | null): Form {
   const str = (v: unknown) => (v === undefined || v === null ? '' : String(v))
   const tri = (v: unknown): '' | 'true' | 'false' => (v === true ? 'true' : v === false ? 'false' : '')
   return {
-    // Lists are sets: in one order, so off and on again is no change.
-    featureGates: [...(dev.featureGates ?? [])].sort(),
+    featureGates: [...(dev.featureGates ?? [])],
     parallelMigrationsPerCluster: str(lm.parallelMigrationsPerCluster),
     parallelOutboundMigrationsPerNode: str(lm.parallelOutboundMigrationsPerNode),
     bandwidthPerMigration: str(lm.bandwidthPerMigration),
@@ -119,7 +118,7 @@ function fromObject(object: KObject | null): Form {
     memoryOvercommit: str(dev.memoryOvercommit),
     cpuAllocationRatio: str(dev.cpuAllocationRatio),
     vmStateStorageClass: str(c.vmStateStorageClass),
-    workloadUpdateMethods: [...(w.workloadUpdateMethods ?? [])].sort(),
+    workloadUpdateMethods: [...(w.workloadUpdateMethods ?? [])],
     batchEvictionSize: str(w.batchEvictionSize),
     batchEvictionInterval: str(w.batchEvictionInterval),
   }
@@ -144,8 +143,11 @@ const staleWhileEditing = computed(() => dirty.value && kv.value && !same(fromOb
 const allowed = computed(() => can({ verb: 'patch', group: 'kubevirt.io', resource: 'kubevirts', namespace: kv.value?.metadata.namespace, name: kv.value?.metadata.name }))
 const extraGates = computed(() => form.featureGates.filter((g) => !GATES.some((k) => k.name === g)))
 
+/** Those that were there keep their order, so off and on again is no change. New ones come last. */
 function toggle(list: 'featureGates' | 'workloadUpdateMethods', name: string) {
-  form[list] = form[list].includes(name) ? form[list].filter((n) => n !== name) : [...form[list], name].sort()
+  const wanted = form[list].includes(name) ? form[list].filter((n) => n !== name) : [...form[list], name]
+  const before = original.value[list]
+  form[list] = [...before.filter((n) => wanted.includes(n)), ...wanted.filter((n) => !before.includes(n))]
 }
 const gateId = useId()
 const gateField = ref<HTMLInputElement | null>(null)

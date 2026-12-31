@@ -88,7 +88,7 @@ export const Change: Story = {
     await expect(patches()).toEqual([
       {
         spec: {
-          configuration: { developerConfiguration: { featureGates: ['HotplugVolumes', 'NUMA', 'Snapshot', 'SomethingNew'] }, migrations: { progressTimeout: 300, allowPostCopy: false }, evictionStrategy: null },
+          configuration: { developerConfiguration: { featureGates: ['Snapshot', 'HotplugVolumes', 'SomethingNew', 'NUMA'] }, migrations: { progressTimeout: 300, allowPostCopy: false }, evictionStrategy: null },
           workloadUpdateStrategy: { workloadUpdateMethods: ['LiveMigrate'] },
         },
       },
