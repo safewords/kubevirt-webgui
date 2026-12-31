@@ -62,6 +62,14 @@ export const NotReady: Story = {
   },
 }
 
+/** Both are worth knowing: it is down, and nothing new goes there when it comes back. */
+export const NotReadyAndCordoned: Story = {
+  parameters: { app: { objects: () => [...others('heron'), node('heron', { ...silent, spec: { unschedulable: true } })] } },
+  async play({ canvas }) {
+    await waitFor(() => expect(dd(canvas, 'Status')).toHaveTextContent('offline (cordoned)'))
+  },
+}
+
 /** A cluster without metrics-server, or a node it has not reached. */
 export const NothingMeasured: Story = {
   async play({ canvas }) {

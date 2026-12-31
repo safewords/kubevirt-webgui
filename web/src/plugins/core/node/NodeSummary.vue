@@ -47,7 +47,7 @@ const info = computed(() => node.value?.status?.nodeInfo ?? {})
 const guests = computed(() => guestsOn(props.ctx.name))
 const status = computed(() => {
   const cordoned = !!node.value?.spec?.unschedulable
-  if (!nodeReady(node.value)) return { text: 'offline', tone: 'text-bad' }
+  if (!nodeReady(node.value)) return { text: cordoned ? 'offline (cordoned)' : 'offline', tone: 'text-bad' }
   return cordoned ? { text: 'online (cordoned for maintenance)', tone: 'text-warn' } : { text: 'online', tone: 'text-ok' }
 })
 const cpuModel = computed(() => Object.keys(node.value?.metadata.labels ?? {}).find((k) => k.startsWith('host-model-cpu.node.kubevirt.io/'))?.split('/')[1])
