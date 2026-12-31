@@ -1,5 +1,5 @@
 <script setup lang="ts" generic="T extends Record<string, any>">
-import { computed, getCurrentInstance, ref } from 'vue'
+import { computed, getCurrentInstance, onBeforeUpdate, onUpdated, ref } from 'vue'
 import { faSort, faSortDown, faSortUp, faMagnifyingGlass } from '@fortawesome/free-solid-svg-icons'
 import ScrollArea from './ScrollArea.vue'
 
@@ -81,6 +81,15 @@ const shown = computed(() => {
   return rows
 })
 
+// A row that goes away with the focus in it, after "Remove" say, leaves the
+// focus in the table and not at the top of the page.
+const table = ref<HTMLTableElement | null>(null)
+let hadFocus = false
+onBeforeUpdate(() => (hadFocus = table.value!.contains(document.activeElement)))
+onUpdated(() => {
+  if (hadFocus && document.activeElement === document.body) table.value!.parentElement!.focus({ preventScroll: true })
+})
+
 const ariaSort = (column: Column<T>) => (sort.value?.key !== column.key ? undefined : sort.value.dir === 'asc' ? 'ascending' : 'descending')
 
 function toggleSort(column: Column<T>) {
@@ -100,7 +109,7 @@ function toggleSort(column: Column<T>) {
       </div>
     </div>
     <ScrollArea class="min-h-0" :label="label ?? 'Table'" :style="maxHeight ? { maxHeight } : {}">
-      <table class="table-dense">
+      <table ref="table" class="table-dense">
         <thead>
           <tr>
             <th
