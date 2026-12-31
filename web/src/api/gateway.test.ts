@@ -118,6 +118,16 @@ describe('calls', () => {
     expect(warn).toHaveBeenCalledOnce()
   })
 
+  it('refuses what the server would end the connection over, and says how large it is', async () => {
+    await open()
+    // Two bytes a letter: it is the bytes that count.
+    const large = outcome(gateway.call('resource.apply', { text: 'é'.repeat(800 * 1024) }))
+    await settle()
+    expect(large.error).toMatchObject({ code: 'TooLarge', message: 'this is too large to send: 1.6 MiB, where the server takes 1 MiB at most' })
+    expect(sent()).toEqual([])
+    expect(gateway.state.value).toBe('open')
+  })
+
   it('waits for the session before it sends anything but the session call', async () => {
     let resumed!: () => void
     gateway.onOpen = () => new Promise((resolve) => (resumed = resolve))

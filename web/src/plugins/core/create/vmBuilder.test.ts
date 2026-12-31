@@ -52,6 +52,11 @@ describe('architecture', () => {
     expect(disks[0]).toEqual({ name: 'cdrom', cdrom: { bus: 'scsi', readonly: true }, bootOrder: 1 })
   })
 
+  it('keeps Windows off SATA there', () => {
+    const { disks } = build({ ...PLATFORM.arm64, osType: 'windows', source: 'container' })
+    expect(disks.map((d) => d.disk.bus)).toEqual(['scsi', 'scsi'])
+  })
+
   it('is left to KubeVirt for any other', () => {
     expect(build().spec).not.toHaveProperty('architecture')
   })

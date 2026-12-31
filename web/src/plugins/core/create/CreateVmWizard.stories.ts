@@ -545,6 +545,44 @@ export const Arm64Later: Story = {
   },
 }
 
+/** Windows, chosen before the nodes are known: no SATA, no e1000e and no Secure Boot on arm64. What was chosen by hand stays. */
+export const Arm64Windows: Story = {
+  args: { preset: { source: 'blank', namespace: 'lab' } },
+  parameters: { app: { objects: () => [] } },
+  async play() {
+    await fill('Name', 'gull')
+    await go('OS')
+    await choose('Guest OS type', 'windows')
+    await go('Network')
+    await expect(field('Model')).toHaveValue('e1000e')
+    await choose('Model', 'virtio')
+    await go('Disks')
+    await expect(field('Bus')).toHaveValue('sata')
+    theCluster().add(arm('heron'))
+    await waitFor(() => expect(field('Bus')).toHaveValue('scsi'))
+    await go('System')
+    await expect(wizard().getByRole('checkbox', { name: 'Enable Secure Boot' })).toBeDisabled()
+    await expect(wizard().getByRole('checkbox', { name: 'Enable Secure Boot' })).not.toBeChecked()
+    await go('Network')
+    await expect(field('Model')).toHaveValue('virtio')
+
+    // An x86 machine, chosen by hand, has them all.
+    await go('System')
+    await choose('Machine', 'q35')
+    await expect(wizard().getByRole('checkbox', { name: 'Enable Secure Boot' })).toBeChecked()
+    await go('Disks')
+    await expect(field('Bus')).toHaveValue('sata')
+    await go('System')
+    await choose('Machine', 'virt')
+
+    // Another system starts from what arm64 needs, too.
+    await go('OS')
+    await choose('Guest OS type', 'linux')
+    await go('System')
+    await expect(field('Firmware')).toHaveValue('uefi')
+  },
+}
+
 export const Memory: Story = {
   async play() {
     await go('Memory')

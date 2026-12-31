@@ -81,7 +81,13 @@ export const PLATFORM = {
 } as const satisfies Record<Architecture, Partial<VmModel>>
 
 /** The architecture a machine type belongs to. */
-const architectureOf = (machine: string): Architecture => (machine.startsWith('virt') ? 'arm64' : 'amd64')
+export const architectureOf = (machine: string): Architecture => (machine.startsWith('virt') ? 'arm64' : 'amd64')
+
+/** The disk bus and network card a system starts with. Windows has no VirtIO drivers of its own; arm64 has no SATA and no e1000e. */
+export function usualHardware(osType: OsType, architecture: Architecture): { bus: Bus; nicModel: VmModel['nicModel'] } {
+  if (osType !== 'windows') return { bus: 'virtio', nicModel: 'virtio' }
+  return architecture === 'arm64' ? { bus: 'scsi', nicModel: 'virtio' } : { bus: 'sata', nicModel: 'e1000e' }
+}
 
 export function defaultModel(namespace: string): VmModel {
   return {
@@ -220,7 +226,7 @@ export function buildVm(m: VmModel): BuiltVm {
   }
 
   if (m.source === 'container') {
-    disks.push({ name: 'rootdisk', disk: { bus: windows ? 'sata' : 'virtio' }, bootOrder: bootOrder++ })
+    disks.push({ name: 'rootdisk', disk: { bus: usualHardware(m.osType, architecture).bus }, bootOrder: bootOrder++ })
     volumes.push({ name: 'rootdisk', containerDisk: { image: registryUrl(m.containerImage).replace(/^docker:\/\//, '') } })
   }
 
@@ -268,7 +274,7 @@ export function buildVm(m: VmModel): BuiltVm {
     } else {
       volumes.push({ name: 'cloudinitdisk', cloudInitNoCloud: { userData } })
     }
-    disks.push({ name: 'cloudinitdisk', disk: { bus: windows ? 'sata' : 'virtio' } })
+    disks.push({ name: 'cloudinitdisk', disk: { bus: usualHardware(m.osType, architecture).bus } })
   }
 
   const domain: Record<string, any> = {

@@ -31,7 +31,7 @@ import { useDiscard } from './discard'
 import { useSteps, type Problem } from './steps'
 import { dataSourceGib, exactGibFor, formatHint, imageGib, isArchive, pvcGib, useDataSources, useImageProbe, useImages } from './helpers'
 import { useCpuModels } from './cpuModels'
-import { CONTAINER_DISKS, PLATFORM, buildVm, defaultModel, diskLabel, toYaml, type BootSource, type DiskModel, type VmModel } from './vmBuilder'
+import { CONTAINER_DISKS, PLATFORM, architectureOf, buildVm, defaultModel, diskLabel, toYaml, usualHardware, type BootSource, type DiskModel, type VmModel } from './vmBuilder'
 
 export interface WizardPreset {
   namespace?: string
@@ -104,8 +104,8 @@ watch(
   { immediate: true },
 )
 
-const usualBus = () => (model.osType === 'windows' ? 'sata' : 'virtio')
-const emptyDisk = (size: number): DiskModel => ({ size, storageClass: model.disks[0]?.storageClass ?? null, bus: usualBus(), cache: '', accessMode: null, volumeMode: null })
+const usual = (architecture = architectureOf(model.machine)) => usualHardware(model.osType, architecture)
+const emptyDisk = (size: number): DiskModel => ({ size, storageClass: model.disks[0]?.storageClass ?? null, bus: usual().bus, cache: '', accessMode: null, volumeMode: null })
 /** The person chose the root disk's size: it is only ever raised from here on. */
 const rootSized = ref(false)
 function rootAtLeast(gib: number) {
@@ -117,15 +117,27 @@ let beforeWindows: Partial<VmModel> = {}
 watch(
   () => model.osType,
   (os, before) => {
-    model.disks.forEach((d) => (d.bus = usualBus()))
-    model.nicModel = os === 'windows' ? 'e1000e' : 'virtio'
+    model.disks.forEach((d) => (d.bus = usual().bus))
+    model.nicModel = usual().nicModel
     if (os === 'windows') {
       beforeWindows = { firmware: model.firmware, secureBoot: model.secureBoot, tpm: model.tpm, cloudInit: model.cloudInit, memoryMib: model.memoryMib }
-      Object.assign(model, { firmware: 'uefi', secureBoot: true, tpm: true, cloudInit: false, memoryMib: Math.max(model.memoryMib, 4096) })
+      Object.assign(model, { firmware: 'uefi', secureBoot: architectureOf(model.machine) === 'amd64', tpm: true, cloudInit: false, memoryMib: Math.max(model.memoryMib, 4096) })
       if (model.source !== 'container') rootAtLeast(64)
     } else if (before === 'windows') {
       Object.assign(model, beforeWindows)
     }
+  },
+)
+// The nodes can become known, or the machine be changed, after Windows was chosen.
+watch(
+  () => architectureOf(model.machine),
+  (now, before) => {
+    const [was, is] = [usual(before), usual(now)]
+    const moved = <T,>(value: T, from: T, to: T) => (value === from ? to : value)
+    for (const d of model.disks) d.bus = moved(d.bus, was.bus, is.bus)
+    model.nicModel = moved(model.nicModel, was.nicModel, is.nicModel)
+    model.secureBoot = now === 'amd64' && model.osType === 'windows'
+    beforeWindows.firmware = PLATFORM[now].firmware
   },
 )
 watch(
@@ -471,8 +483,8 @@ const summary = computed(() => {
           <option value="uefi">OVMF (UEFI)</option>
         </select>
       </FormRow>
-      <FormRow group label="Secure Boot" hint="Needs UEFI; enables SMM.">
-        <label class="flex min-h-6 items-center gap-2 pt-1.5"><input v-model="model.secureBoot" type="checkbox" :disabled="model.firmware !== 'uefi'" class="accent-[var(--accent)]" /> Enable Secure Boot</label>
+      <FormRow group label="Secure Boot" hint="Needs UEFI and an x86 machine; enables SMM.">
+        <label class="flex min-h-6 items-center gap-2 pt-1.5"><input v-model="model.secureBoot" type="checkbox" :disabled="model.firmware !== 'uefi' || architectureOf(model.machine) === 'arm64'" class="accent-[var(--accent)]" /> Enable Secure Boot</label>
       </FormRow>
       <FormRow group label="TPM" hint="An emulated TPM 2.0 (swtpm), e.g. for Windows 11.">
         <label class="flex min-h-6 items-center gap-2 pt-1.5"><input v-model="model.tpm" type="checkbox" class="accent-[var(--accent)]" /> Add TPM</label>

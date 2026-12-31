@@ -70,6 +70,9 @@ export function errorMessage(e: unknown): string {
   return String(e)
 }
 
+/** The most the server takes in one message. It ends the connection of a browser that sends more. */
+const MAX_FRAME_BYTES = 1024 * 1024
+
 class Gateway {
   readonly state = ref<ConnectionState>('closed')
   readonly hello = shallowRef<Hello | null>(null)
@@ -251,6 +254,12 @@ class Gateway {
 
   private raw(op: string, extra: object, timeout: number, immediate = false): Promise<any> {
     const id = `c${++this.seq}`
+    const frame = { id, op, ...extra }
+    const size = new TextEncoder().encode(JSON.stringify(frame)).length
+    if (size > MAX_FRAME_BYTES) {
+      const message = `this is too large to send: ${(size / MAX_FRAME_BYTES).toFixed(1)} MiB, where the server takes 1 MiB at most`
+      return Promise.reject({ code: 'TooLarge', status: 413, message } satisfies RpcError)
+    }
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id)
@@ -258,7 +267,7 @@ class Gateway {
         reject({ code: 'Timeout', status: 0, message: `no answer from the server after ${timeout / 1000}s` })
       }, timeout)
       this.pending.set(id, { resolve, reject, timer })
-      this.send({ id, op, ...extra }, immediate)
+      this.send(frame, immediate)
     })
   }
 
