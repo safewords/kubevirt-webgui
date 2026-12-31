@@ -16,6 +16,7 @@ import { bytes, quantity } from '@/util/format'
 import { liveInstance } from '@/util/kubevirt'
 import FormDialog from './FormDialog.vue'
 import NetworkDialog from './NetworkDialog.vue'
+import { alsoUsing } from './power'
 import { bootPlaceTaken, copy, diskBus, diskType, disksOf, interfaceBinding, interfacesOf, networkLabel, networksOf, validSize, validWhole, volumeInfo, volumesOf } from './spec'
 import { updateTemplate, updateVm } from './update'
 
@@ -457,12 +458,13 @@ export async function removeDisk(ctx: ObjectContext, name: string, hotplugged: b
   const volume = volumesOf(spec).find((v) => v.name === name)
   const info = volumeInfo(volume)
   const running = liveInstance(ctx.related.vmi)
+  const users = info.claim ? alsoUsing(ctx, [info.claim]) : []
   const answer = await confirm({
     title: `Remove disk ${name} from ${ctx.name}`,
     message: `Detach ${name} (${info.label}${info.claim ? ` ${info.claim}` : ''}) from ${ctx.name}.${running && !hotplugged ? '\nThe VM is running: the disk stays attached until it restarts.' : ''}`,
     confirmText: 'Remove',
     danger: true,
-    options: info.claim ? [{ key: 'destroy', label: `Also destroy ${info.claim} and its data`, default: false, hint: `Otherwise the disk is kept and can be attached again.${running && !hotplugged ? ` ${ctx.name} is running and still uses it: the data goes when it stops.` : ''}` }] : [],
+    options: info.claim ? [{ key: 'destroy', label: `Also destroy ${info.claim} and its data`, default: false, hint: `${users.length ? `Used by ${users.join(', ')} as well, which would lose it. ` : ''}Otherwise the disk is kept and can be attached again.${running && !hotplugged ? ` ${ctx.name} is running and still uses it: the data goes when it stops.` : ''}` }] : [],
   })
   if (!answer) return
 
@@ -473,7 +475,7 @@ export async function removeDisk(ctx: ObjectContext, name: string, hotplugged: b
   } else {
     const ok = await run(`Remove disk ${name}`, () =>
       updateVm(ctx, (vm) => {
-        const s = vm.spec?.template?.spec ?? {}
+        const s = vm.spec?.template?.spec
         const disks = disksOf(s).filter((d) => d.name !== name)
         const volumes = volumesOf(s).filter((v) => v.name !== name)
         const templates = (vm.spec?.dataVolumeTemplates ?? []).filter((t: any) => !(info.dataVolume && t.metadata?.name === info.claim))

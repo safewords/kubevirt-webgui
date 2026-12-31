@@ -69,15 +69,19 @@ export async function power(ctx: ObjectContext, action: Action) {
   underWay.delete(key)
 }
 
+/** The other VMs that have one of these claims: destroying it takes it from them too. */
+export const alsoUsing = (ctx: ObjectContext, claims: string[]) =>
+  useInventory()
+    .vms.filter((vm) => vm.metadata.namespace === ctx.namespace && vm.metadata.name !== ctx.name && volumesOf(vm.spec?.template?.spec).some((v) => claims.includes(volumeInfo(v).claim!)))
+    .map((vm) => vm.metadata.name)
+
 export async function destroy(ctx: ObjectContext) {
   const claims = [...new Set(volumesOf(ctx.object?.spec?.template?.spec).map((v) => volumeInfo(v).claim).filter((c) => !!c))] as string[]
   // What the VM made, Kubernetes deletes with it.
   const made = new Set((ctx.object?.spec?.dataVolumeTemplates ?? []).map((t: any) => t.metadata?.name))
   const own = claims.filter((c) => made.has(c))
   const others = claims.filter((c) => !made.has(c))
-  const users = useInventory()
-    .vms.filter((vm) => vm.metadata.namespace === ctx.namespace && vm.metadata.name !== ctx.name && volumesOf(vm.spec?.template?.spec).some((v) => others.includes(volumeInfo(v).claim!)))
-    .map((vm) => vm.metadata.name)
+  const users = alsoUsing(ctx, others)
   const lines = [
     `This deletes the virtual machine ${ctx.namespace}/${ctx.name}${liveInstance(ctx.related.vmi) ? ', stopping it first' : ''}.`,
     own.length ? `Its ${own.length === 1 ? 'disk' : 'disks'} ${own.join(', ')} ${own.length === 1 ? 'was' : 'were'} made with it and ${own.length === 1 ? 'goes' : 'go'} with it, data and all.` : '',

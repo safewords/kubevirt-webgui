@@ -113,6 +113,13 @@ it('says where the VM may run', async () => {
 
 /** What each dialog saves when it is filled in, and when it is emptied again. */
 describe('saving', () => {
+  it('starts from nothing when nothing is set, or the VM is gone', async () => {
+    const { ctx, open } = await screen({ evictionStrategy: null, terminationGracePeriodSeconds: null })
+    expect([(await open('eviction')).current(), (await open('grace')).current()]).toEqual([{ strategy: '' }, { seconds: '' }])
+    ctx.object = null
+    expect((dialogState.stack[0].props as any).current()).toEqual({ seconds: '' })
+  })
+
   it.each([
     ['eviction', { strategy: 'LiveMigrate' }, { evictionStrategy: 'LiveMigrate' }, { strategy: '' }, 'evictionStrategy'],
     ['grace', { seconds: 30 }, { terminationGracePeriodSeconds: 30 }, { seconds: '' }, 'terminationGracePeriodSeconds'],

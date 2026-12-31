@@ -6,6 +6,7 @@ import { type Answer, calls, fail, finishTask, startTask, theCluster } from '@/t
 import { useTasks } from '@/stores/tasks'
 import { dataVolume, NAMESPACE, pvc, vm, vmi } from '@/test/fixtures/objects'
 import { contextOf } from '@/test/story'
+import { useInventory } from '@/plugins/core/inventory'
 import type { ObjectContext } from '@/plugins/registry'
 import * as hardware from './hardware'
 
@@ -97,6 +98,48 @@ describe('removing a disk', () => {
     expect(app().spec.dataVolumeTemplates).toEqual([{ metadata: { name: 'other' } }])
   })
 
+  it('says which other VM would lose the data', async () => {
+    const other = vm('second', { spec: { template: { spec: { volumes: [{ name: 'data', persistentVolumeClaim: { claimName: 'app-root' } }] } } } })
+    await startApp({ objects: () => [vm('app'), other] })
+    look()
+    await vi.waitFor(() => expect(useInventory().vms).toHaveLength(2))
+    expect((await opened(() => hardware.removeDisk(ctx, 'root', false))).options[0].hint).toBe('Used by second as well, which would lose it. Otherwise the disk is kept and can be attached again.')
+  })
+
+  it('has nothing to destroy of a disk without a claim, and does nothing when cancelled', async () => {
+    await machine({ domain: { devices: { disks: [{ name: 'image', disk: {} }] } }, volumes: [{ name: 'image', containerDisk: { image: 'example.com/disk:1' } }] })
+    let done!: Promise<void>
+    expect(await opened(() => (done = hardware.removeDisk(ctx, 'image', false)))).toMatchObject({ options: [], message: expect.stringMatching(/ from app\.$/) })
+    closeDialog(dialogState.stack[0].id)
+    await done
+    expect(calls('resource.patch')).toEqual([])
+  })
+
+  const claimOnly = { volumes: [{ name: 'root', persistentVolumeClaim: { claimName: 'app-root' } }] }
+  it.each([
+    ['is gone already', {}, 404, 'success'],
+    ['is gone already, made by the VM', null, 404, 'success'],
+    ['may not be destroyed', claimOnly, 403, 'error'],
+    ['may not be destroyed, made by the VM', null, 403, 'error'],
+  ])('says how it went when its data %s', async (_name, spec, status, kind) => {
+    await machine(spec ?? {}, { gateway: { 'resource.delete': fail(status, 'No', 'no') } })
+    let done!: Promise<void>
+    await opened(() => (done = hardware.removeDisk(ctx, 'root', false)))
+    answer({ destroy: true })
+    await done
+    expect(calls('resource.delete')).toHaveLength(status === 404 ? 2 : 1)
+    expect(toastState.toasts.at(-1)).toMatchObject({ kind, title: 'Destroy app-root' })
+  })
+
+  it('destroys nothing when the VM could not be changed', async () => {
+    await machine({}, { gateway: { 'resource.patch': fail(422, 'Invalid', 'no') } })
+    let done!: Promise<void>
+    await opened(() => (done = hardware.removeDisk(ctx, 'root', false)))
+    answer({ destroy: true })
+    await done
+    expect(calls('resource.delete')).toEqual([])
+  })
+
   it('does not promise a wait for an instance that has finished', async () => {
     await machine({}, { running: true, instance: { status: { phase: 'Succeeded' } } })
     void hardware.removeDisk(ctx, 'root', false)
@@ -131,6 +174,9 @@ it('grows a disk, from the size already asked for', async () => {
   const growing = pvc('app-root', { spec: { resources: { requests: { storage: '60Gi' } } } })
   const dialog = await opened(() => hardware.resizeDisk(ctx, 'root', growing))
   expect(dialog.current()).toEqual({ size: '60Gi' })
+  expect((await opened(() => hardware.resizeDisk(ctx, 'root', pvc('app-root', { spec: { resources: null } })))).current()).toEqual({ size: '' })
+  dialogState.stack.splice(0)
+  void hardware.resizeDisk(ctx, 'root', growing)
   expect(['50Gi', '60Gi', '80Gi', 'big'].map((v) => problem(dialog, 'size', v))).toEqual(['Must be larger than 60.0 GiB', 'Must be larger than 60.0 GiB', null, expect.any(String)])
   await dialog.submit({ size: ' 80Gi ' })
   expect(calls('resource.patch').at(-1)).toMatchObject({ resource: 'persistentvolumeclaims', ...DISK, patch: { spec: { resources: { requests: { storage: '80Gi' } } } } })
@@ -385,6 +431,11 @@ describe('removing the smaller devices', () => {
       expect(calls('resource.patch')).toHaveLength(sure ? 1 : 0)
     }
     expect(spec().domain.devices[kind]).toEqual(Array.isArray(spec().domain.devices[kind]) ? [{ name: 'two' }] : undefined)
+  })
+
+  it('keeps a TPM without a memory that way', async () => {
+    await save(() => hardware.setTpm(ctx, true), { persistent: false })
+    expect(spec().domain.devices.tpm).toEqual({})
   })
 
   it('leaves no empty list, nor minds that there is none', async () => {
