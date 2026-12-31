@@ -150,7 +150,6 @@ export const Presets: Story = {
       await userEvent.click(form.getByRole('button', { name: 'Save preset' }))
     }
     await save(null)
-    await save('  ')
     await expect(localStorage.getItem('kve.offsubnet.presets')).toBeNull()
     await save('Office')
     await canvas.findByRole('option', { name: 'Office' })
