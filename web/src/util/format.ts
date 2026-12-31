@@ -80,8 +80,9 @@ export function toDnsLabel(value: string): string {
   return value
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
+    .replace(/^-+/, '')
     .slice(0, 63)
+    .replace(/-+$/, '')
 }
 
 export function randomSuffix(length = 5): string {

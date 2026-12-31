@@ -111,6 +111,11 @@ describe('names', () => {
     expect(toDnsLabel('  My Büro Server #2 ')).toBe('my-b-ro-server-2')
     expect(toDnsLabel('???')).toBe('')
   })
+  it('cut to length still ends in a letter or a digit', () => {
+    const cut = toDnsLabel(`${'a'.repeat(62)} database`)
+    expect(cut).toBe('a'.repeat(62))
+    expect(isDnsLabel(cut)).toBe(true)
+  })
   it('makes suffixes that fit in one', () => {
     expect(randomSuffix()).toMatch(/^[a-z0-9]{5}$/)
     expect(randomSuffix(12)).toHaveLength(12)
