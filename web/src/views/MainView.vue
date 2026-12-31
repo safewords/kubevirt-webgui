@@ -17,9 +17,8 @@ const ui = useUi()
 const cluster = useCluster()
 const tasks = useTasks()
 
-// The inventory feeds the tree, search and summaries; it lives as long as the
-// main view does.
-useInventory().start()
+// The inventory feeds the tree, search and summaries.
+useInventory()
 
 onMounted(() => {
   if (!cluster.discovery) cluster.load()

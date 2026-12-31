@@ -79,10 +79,5 @@ export const useInventory = defineStore('inventory', () => {
     return vmis.value.filter((v) => !vmKeys.has(key(v)))
   })
 
-  const synced = computed(() => vmsWatch.synced.value && vmisWatch.synced.value)
-
-  /** Kept for callers that want to make sure the store exists. */
-  function start() {}
-
-  return { nodes, vms, vmis, dataVolumes, pvcs, migrations, bareVmis, vmiFor, dataVolumeFor, synced, reachableNamespaces, start }
+  return { nodes, vms, vmis, dataVolumes, pvcs, migrations, bareVmis, vmiFor, dataVolumeFor, reachableNamespaces }
 })
