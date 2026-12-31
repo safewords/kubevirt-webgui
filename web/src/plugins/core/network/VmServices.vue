@@ -27,7 +27,7 @@ const columns: Column<KObject>[] = [
   { key: 'clusterIP', label: 'Cluster IP', value: (s) => s.spec?.clusterIP },
   { key: 'ports', label: 'Ports', value: servicePorts },
   { key: 'external', label: 'External address', value: (s) => externalAddresses(s).join(', ') },
-  { key: 'age', label: 'Age', value: (s) => age(s.metadata.creationTimestamp) },
+  { key: 'age', label: 'Age', value: (s) => Date.now() - Date.parse(s.metadata.creationTimestamp!) },
   { key: 'actions', label: 'Action', sortable: false, value: () => '' },
 ]
 
@@ -55,6 +55,7 @@ async function remove(s: KObject) {
     <DataTable v-else label="Services" :columns="columns" :rows="mine" :row-key="(s) => s.metadata.uid" :loading="!services.synced.value" empty-text="Not exposed: reachable only from inside the cluster through its pod address">
       <template #cell-type="{ value }"><span class="chip">{{ value }}</span></template>
       <template #cell-external="{ row, value }"><span class="mono">{{ value || (row.spec?.type === 'LoadBalancer' ? 'pending…' : '—') }}</span></template>
+      <template #cell-age="{ row }">{{ age(row.metadata.creationTimestamp) }}</template>
       <template #cell-actions="{ row }">
         <button type="button" class="btn btn-sm btn-ghost text-bad" :disabled="!canDelete" :aria-label="`Delete ${row.metadata.name}`" @click="remove(row)"><Fa :icon="faTrash" /> Delete</button>
       </template>

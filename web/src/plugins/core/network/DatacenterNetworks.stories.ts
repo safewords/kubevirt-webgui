@@ -86,6 +86,18 @@ export const OwnNamespacesOnly: Story = {
   },
 }
 
+/** Five hours come before two days, though five is more than two. */
+export const SortedByAge: Story = {
+  parameters: { app: { objects: () => [...usualObjects(), ...([['weeks', 20 * DAY], ['hours', 5 * HOUR], ['days', 2 * DAY]] as const).map(([name, old]) => service(name, 'web-1', undefined, { metadata: { creationTimestamp: ago(old) } }))] } },
+  async play({ canvas }) {
+    const services = await table(canvas, 'Services exposing VMs')
+    await services.findByText('weeks')
+    await userEvent.click(services.getByRole('button', { name: 'Age' }))
+    await waitFor(() => expect(cells(services).map((c: string[]) => c[1])).toEqual(['hours', 'days', 'weeks']))
+    await userEvent.click(services.getAllByRole('button', { name: 'virtual-machines/web-1' })[0])
+  },
+}
+
 export const Empty: Story = {
   parameters: { app: { objects: usualObjects } },
   async play({ canvas }) {

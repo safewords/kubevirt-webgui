@@ -85,6 +85,16 @@ export const WaysIn: Story = {
   },
 }
 
+/** Five hours come before two days, though five is more than two. */
+export const SortedByAge: Story = {
+  parameters: { app: { objects: () => [...usualObjects(), ...([['weeks', 20 * DAY], ['hours', 5 * HOUR], ['days', 2 * DAY]] as const).map(([name, old]) => service(name, 'web-1', undefined, { metadata: { creationTimestamp: ago(old) } }))] } },
+  async play({ canvas }) {
+    await canvas.findByText('weeks')
+    await userEvent.click(canvas.getByRole('button', { name: 'Age' }))
+    await waitFor(() => expect(canvas.getAllByRole<HTMLTableRowElement>('row').slice(1).map((r) => r.cells[0].textContent)).toEqual(['hours', 'days', 'weeks']))
+  },
+}
+
 export const Empty: Story = {
   args: { on: { kind: 'vm', name: 'database', namespace: NAMESPACE } },
   async play({ canvas }) {

@@ -69,7 +69,7 @@ const serviceColumns: Column<KObject>[] = [
   { key: 'ports', label: 'Ports', value: servicePorts },
   { key: 'clusterIP', label: 'Cluster IP', value: (s) => s.spec?.clusterIP },
   { key: 'external', label: 'External address', value: (s) => externalAddresses(s).join(', ') },
-  { key: 'age', label: 'Age', value: (s) => age(s.metadata.creationTimestamp) },
+  { key: 'age', label: 'Age', value: (s) => Date.now() - Date.parse(s.metadata.creationTimestamp!) },
 ]
 </script>
 
@@ -101,6 +101,7 @@ const serviceColumns: Column<KObject>[] = [
       >
         <template #cell-type="{ value }"><span class="chip">{{ value }}</span></template>
         <template #cell-external="{ row, value }"><span class="mono">{{ value || (row.spec?.type === 'LoadBalancer' ? 'pending…' : '—') }}</span></template>
+        <template #cell-age="{ row }">{{ age(row.metadata.creationTimestamp) }}</template>
       </DataTable>
     </section>
   </div>
