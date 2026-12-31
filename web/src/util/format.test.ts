@@ -14,6 +14,15 @@ describe('bytes', () => {
     [40 * 1024 ** 3, '40.0 GiB'],
     [5 * 1024 ** 5, '5.0 PiB'],
   ])('%d is %s', (value, text) => expect(bytes(value)).toBe(text))
+  it('moves on to the next unit when rounding reaches it', () => {
+    expect(bytes(1024 ** 2 - 1)).toBe('1.0 MiB')
+    expect(bytes(1023.7)).toBe('1.0 KiB')
+    expect(bytes(1023.9 * 1024, 0)).toBe('1 MiB')
+  })
+  it('has a unit for the largest quantities', () => {
+    expect(bytes(3 * 1024 ** 6)).toBe('3.0 EiB')
+    expect(bytes(5000 * 1024 ** 6)).toBe('5000.0 EiB')
+  })
   it('takes how many digits to show', () => expect(bytes(1536, 0)).toBe('2 KiB'))
   it.each([null, undefined, NaN, Infinity])('%s is unknown', (value) => expect(bytes(value)).toBe('—'))
 })
@@ -43,6 +52,7 @@ describe('cores and percent', () => {
     [9.5, '9.50'],
     [32, '32.0'],
   ])('%d cores is %s', (value, text) => expect(cores(value)).toBe(text))
+  it('a thousand millicores is a core', () => expect(cores(0.9998)).toBe('1.00'))
   it('percent', () => {
     expect(percent(0.1234)).toBe('12.3%')
     expect(percent(1.5, 0)).toBe('150%')

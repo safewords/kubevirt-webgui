@@ -1,12 +1,13 @@
 /** Formatting helpers shared by every screen. */
 
-const BINARY = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB']
+const BINARY = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB', 'EiB']
 
 export function bytes(value: number | null | undefined, digits = 1): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—'
   let v = Math.abs(value)
   let unit = 0
-  while (v >= 1024 && unit < BINARY.length - 1) {
+  // By what will be shown: 1023.99 KiB would read "1024.0 KiB".
+  while (Number(v.toFixed(unit === 0 ? 0 : digits)) >= 1024 && unit < BINARY.length - 1) {
     v /= 1024
     unit++
   }
@@ -30,7 +31,8 @@ export function quantity(value: string | number | null | undefined): number {
 
 export function cores(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—'
-  if (value < 1) return `${(value * 1000).toFixed(0)}m`
+  const milli = Math.round(value * 1000)
+  if (milli < 1000) return `${milli}m`
   return `${value.toFixed(value < 10 ? 2 : 1)}`
 }
 
