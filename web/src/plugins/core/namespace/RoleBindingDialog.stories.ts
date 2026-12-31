@@ -46,6 +46,17 @@ export const ServiceAccount: Story = {
   },
 }
 
+/** Without its namespace, the server would take the grant for nobody. */
+export const ServiceAccountOfNowhere: Story = {
+  async play() {
+    const form = await open()
+    await userEvent.selectOptions(form.getByLabelText('Subject'), 'ServiceAccount')
+    await userEvent.type(form.getByLabelText('ServiceAccount name'), 'ci')
+    await userEvent.clear(form.getByLabelText('ServiceAccount namespace'))
+    await expect(add(form)).toBeDisabled()
+  },
+}
+
 export const AnotherRole: Story = {
   async play() {
     const form = await open()

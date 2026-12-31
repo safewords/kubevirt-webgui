@@ -42,7 +42,7 @@ const subject = computed(() =>
     : { kind: subjectKind.value, name: subjectName.value.trim(), apiGroup: 'rbac.authorization.k8s.io' },
 )
 const bindingName = computed(() => toDnsLabel(`kve-${roleName.value}-${subject.value.namespace ? `${subject.value.namespace}-` : ''}${subject.value.name}`).replace(/-+$/, ''))
-const ready = computed(() => !!roleName.value && !!subject.value.name)
+const ready = computed(() => !!roleName.value && !!subject.value.name && (subjectKind.value !== 'ServiceAccount' || !!subject.value.namespace))
 
 async function save() {
   error.value = null
