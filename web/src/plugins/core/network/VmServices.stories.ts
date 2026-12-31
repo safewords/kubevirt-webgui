@@ -67,6 +67,24 @@ export const Delete: Story = {
   },
 }
 
+/** No address yet, IPv6, one port over two protocols, and a node that is down. */
+export const WaysIn: Story = {
+  parameters: {
+    app: {
+      objects: () => [
+        node('avocet', { status: { addresses: [{ type: 'InternalIP', address: '192.0.2.99' }], conditions: [condition('Ready', 'Unknown', 'NodeStatusUnknown')] } }),
+        ...usualObjects().filter((o) => o.kind !== 'Node'),
+        node('heron', { status: { addresses: [{ type: 'InternalIP', address: '2001:db8::b' }] } }),
+        service('dns', 'web-1', [{ port: 53, protocol: 'UDP', nodePort: 30053 }, { port: 53, protocol: 'TCP', nodePort: 30053 }], { spec: { type: 'LoadBalancer' } }),
+      ],
+    },
+  },
+  async play({ canvas }) {
+    await expect(await canvas.findByText('pending…')).toBeVisible()
+    await waitFor(async () => expect(await connect(canvas)).toEqual(['[2001:db8::b]:30053', 'dns.virtual-machines.svc:53']))
+  },
+}
+
 export const Empty: Story = {
   args: { on: { kind: 'vm', name: 'database', namespace: NAMESPACE } },
   async play({ canvas }) {

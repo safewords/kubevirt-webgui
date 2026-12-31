@@ -51,6 +51,11 @@ describe('where it is reached', () => {
     expect(endpoints(it, undefined)).toEqual(['198.51.100.7:80', 'web.virtual-machines.svc:80'])
   })
 
+  it('puts IPv6 addresses in brackets', () => {
+    const it = service('web', 'web-1', [{ port: 80, nodePort: 30080 }], { spec: { externalIPs: ['2001:db8::7'] } })
+    expect(endpoints(it, '2001:db8::b')).toEqual(['[2001:db8::7]:80', '[2001:db8::b]:30080', 'web.virtual-machines.svc:80'])
+  })
+
   it('lists a port that answers over TCP and UDP once', () => {
     expect(endpoints(service('dns', 'web-1', [{ port: 53, protocol: 'TCP' }, { port: 53, protocol: 'UDP' }]), undefined)).toEqual(['dns.virtual-machines.svc:53'])
   })

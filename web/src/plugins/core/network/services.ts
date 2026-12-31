@@ -40,7 +40,8 @@ export function nodeAddress(nodes: KObject[]): string | undefined {
   return (addresses.find((a) => a.type === 'ExternalIP') ?? addresses.find((a) => a.type === 'InternalIP'))?.address
 }
 
-const at = (host: string, port: number) => `${host}:${port}`
+/** An IPv6 address needs brackets before a port. */
+const at = (host: string, port: number) => (host.includes(':') ? `[${host}]:${port}` : `${host}:${port}`)
 
 /** Everything a Service answers at, to copy. */
 export function endpoints(service: KObject, node: string | undefined): string[] {
