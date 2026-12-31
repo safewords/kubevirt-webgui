@@ -50,5 +50,6 @@ export function endpoints(service: KObject, node: string | undefined): string[] 
     ...(p.nodePort && node ? [at(node, p.nodePort)] : []),
     at(`${name}.${namespace}.svc`, p.port),
   ])
-  return all
+  // The same port over TCP and UDP is one address.
+  return [...new Set(all)]
 }
