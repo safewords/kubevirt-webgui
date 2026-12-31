@@ -18,5 +18,5 @@
     "types": ["vite/client"],
     "paths": { "@/*": ["./src/*"] }
   },
-  "include": ["src/**/*.ts", "src/**/*.d.ts", "src/**/*.vue"]
+  "include": [".storybook/*.ts", "src/**/*.ts", "src/**/*.d.ts", "src/**/*.vue"]
 }

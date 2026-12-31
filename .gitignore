@@ -1,6 +1,8 @@
 /target
 /web/node_modules
 /web/dist
+/web/coverage
+/web/storybook-static
 .env
 .dev-token
 .idea/

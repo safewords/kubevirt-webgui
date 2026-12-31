@@ -5,3 +5,6 @@ web/dist
 .idea
 .env
 deploy
+
+web/coverage
+web/storybook-static

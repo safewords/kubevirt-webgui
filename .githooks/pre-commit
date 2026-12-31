@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Types, tests, stories, accessibility, 100 % coverage and the build of the
+# browser app, when a commit touches it. See docs/features/storybook.md.
+exec "$(git rev-parse --show-toplevel)/web/.storybook/kit/pre-commit.sh" web
