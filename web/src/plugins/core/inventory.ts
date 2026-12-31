@@ -55,6 +55,9 @@ export const useInventory = defineStore('inventory', () => {
   const byName = (a: KObject, b: KObject) => a.metadata.name.localeCompare(b.metadata.name, undefined, { numeric: true })
   const key = (o: KObject) => `${o.metadata.namespace}/${o.metadata.name}`
 
+  /** The first answer about machines is in: what is not in the list does not exist. */
+  const synced = computed(() => vmsWatch.synced.value && vmisWatch.synced.value)
+
   const nodes = computed(() => [...nodesWatch.items.value].sort(byName))
   const vms = computed(() => [...vmsWatch.items.value].sort(byName))
   const vmis = computed(() => vmisWatch.items.value)
@@ -79,5 +82,5 @@ export const useInventory = defineStore('inventory', () => {
     return vmis.value.filter((v) => !vmKeys.has(key(v)))
   })
 
-  return { nodes, vms, vmis, dataVolumes, pvcs, migrations, bareVmis, vmiFor, dataVolumeFor, reachableNamespaces }
+  return { synced, nodes, vms, vmis, dataVolumes, pvcs, migrations, bareVmis, vmiFor, dataVolumeFor, reachableNamespaces }
 })

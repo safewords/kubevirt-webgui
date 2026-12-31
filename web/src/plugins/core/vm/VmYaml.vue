@@ -2,7 +2,6 @@
 import { computed, ref } from 'vue'
 import type { ObjectContext } from '@/plugins/registry'
 import ResourceYaml from '@/components/common/ResourceYaml.vue'
-import { vNamed } from './yaml'
 
 const props = defineProps<{ ctx: ObjectContext }>()
 const wanted = ref<'vm' | 'vmi'>('vm')
@@ -19,7 +18,7 @@ const which = computed(() => (standalone.value || (wanted.value === 'vmi' && vmi
       <button type="button" class="btn btn-sm" :class="which === 'vmi' ? 'bg-surface-3' : 'btn-ghost'" :aria-pressed="which === 'vmi'" :disabled="!vmi" @click="wanted = 'vmi'">VirtualMachineInstance</button>
     </div>
     <!-- Only hidden while the other is shown: it may hold an edit. -->
-    <div v-if="!standalone" v-show="which === 'vm'" v-named="`VirtualMachine ${ctx.name} as YAML`" class="min-h-0 flex-1"><ResourceYaml :object="ctx.object" /></div>
-    <div v-if="which === 'vmi'" v-named="`VirtualMachineInstance ${ctx.name} as YAML`" class="min-h-0 flex-1"><ResourceYaml :object="vmi!" readonly /></div>
+    <div v-if="!standalone" v-show="which === 'vm'" class="min-h-0 flex-1"><ResourceYaml :object="ctx.object" /></div>
+    <div v-if="which === 'vmi'" class="min-h-0 flex-1"><ResourceYaml :object="vmi!" readonly /></div>
   </div>
 </template>

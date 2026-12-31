@@ -2,7 +2,7 @@
 /** Edit one structured field (affinity, tolerations, …) as YAML. */
 import { ref } from 'vue'
 import { dump } from 'js-yaml'
-import { loadYaml, vNamed } from './yaml'
+import { loadYaml } from './yaml'
 import { faFileCode } from '@fortawesome/free-solid-svg-icons'
 import Modal from '@/components/ui/Modal.vue'
 import Notice from '@/components/ui/Notice.vue'
@@ -48,7 +48,7 @@ async function save() {
 <template>
   <Modal :title="title" :icon="faFileCode" width="720px" :closable="!busy" @close="emit('close')">
     <p class="mb-2 text-fg-muted">{{ description }}</p>
-    <div v-named="title" class="h-[46vh]">
+    <div class="h-[46vh]">
       <YamlEditor v-model="text" :label="title" />
     </div>
     <Notice v-if="moved" kind="warning" class="mt-3" title="Somebody else changed this while it was open" role="alert">

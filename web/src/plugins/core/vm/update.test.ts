@@ -33,7 +33,7 @@ it('gives up after three conflicts, and at once on anything else', async () => {
 })
 
 it('reads a VM the screen does not have, and one without a template', async () => {
-  await start()
+  await start(() => ({}))
   await updateTemplate({ ...context(), object: null } as ObjectContext, () => ({ hostname: 'web' }))
   expect(calls('resource.patch')[0].patch).toMatchObject({ metadata: { resourceVersion: '2' }, spec: { template: { spec: { hostname: 'web' } } } })
   await updateTemplate({ ...context(), object: { ...version('1'), spec: {} } } as ObjectContext, (spec) => (expect(spec).toEqual({}), {}))

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** View, edit or create one object as YAML, validated by a server dry run. */
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { dump, load } from 'js-yaml'
 import { faFileCode, faCheck, faFloppyDisk, faCopy } from '@fortawesome/free-solid-svg-icons'
 import Modal from '@/components/ui/Modal.vue'
@@ -88,14 +88,6 @@ async function close() {
   emit('close')
 }
 
-// The editor takes no name, and does not say that a keyboard reaches what scrolls in it.
-const body = ref<HTMLElement | null>(null)
-onMounted(() => {
-  const content = body.value!.querySelector<HTMLElement>('.cm-content')!
-  content.setAttribute('aria-label', `YAML of ${props.title}`)
-  content.tabIndex = 0
-})
-
 async function copy() {
   if (await copyText(text.value)) toast('success', 'Copied to clipboard')
   else toast('error', 'Could not copy', 'The browser blocked clipboard access; select the text and copy it manually.')
@@ -104,11 +96,11 @@ async function copy() {
 
 <template>
   <Modal :title="title" :icon="faFileCode" width="900px" @close="close">
-    <div ref="body" class="flex h-[62vh] flex-col gap-2">
+    <div class="flex h-[62vh] flex-col gap-2">
       <Notice v-if="error" kind="error">{{ error }}</Notice>
       <Notice v-if="accepted === text" kind="info"><Fa :icon="faCheck" /> The API server accepts this (dry run).</Notice>
       <div class="min-h-0 flex-1">
-        <YamlEditor v-model="text" :readonly="readonly" />
+        <YamlEditor v-model="text" :label="`YAML of ${title}`" :readonly="readonly" />
       </div>
     </div>
     <template #footer>

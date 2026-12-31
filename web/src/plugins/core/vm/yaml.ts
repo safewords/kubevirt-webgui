@@ -1,4 +1,3 @@
-import type { Directive } from 'vue'
 import { load } from 'js-yaml'
 
 /**
@@ -12,11 +11,4 @@ export function loadYaml(text: string): unknown {
     return trimmed !== '' && !trimmed.startsWith('#') && trimmed !== '---' && trimmed !== '...'
   })
   return meaningful ? load(text) : null
-}
-
-/** Names the text field of the `YamlEditor` inside, which has no label of its own, and lets a keyboard reach it to scroll when it is read-only. */
-export const vNamed: Directive<HTMLElement, string> = (el, { value }) => {
-  const field = el.querySelector('.cm-content')!
-  field.setAttribute('aria-label', value)
-  field.setAttribute('tabindex', '0')
 }

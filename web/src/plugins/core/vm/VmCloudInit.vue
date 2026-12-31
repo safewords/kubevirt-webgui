@@ -12,7 +12,6 @@ import { applyStructured, findCloudInit, lockedBecause, networkData, structuredP
 import { useSaving } from './saving'
 import { copy, disksOf, nextName, volumesOf } from './spec'
 import { updateTemplate } from './update'
-import { vNamed } from './yaml'
 
 const props = defineProps<{ ctx: ObjectContext }>()
 
@@ -200,11 +199,11 @@ const addDrive = () =>
       </div>
 
       <div v-else class="grid min-h-[420px] flex-1 gap-3 xl:grid-cols-2">
-        <div v-named="'User data'" class="flex min-h-0 min-w-0 flex-col">
+        <div class="flex min-h-0 min-w-0 flex-col">
           <h2 class="label">User data</h2>
           <div class="min-h-[360px] flex-1"><YamlEditor v-model="raw.user" label="User data" :readonly="!mayEdit || !!userLocked" /></div>
         </div>
-        <div v-named="'Network config'" class="flex min-h-0 min-w-0 flex-col">
+        <div class="flex min-h-0 min-w-0 flex-col">
           <h2 class="label">Network config (optional)</h2>
           <div class="min-h-[360px] flex-1"><YamlEditor v-model="raw.network" label="Network config" :readonly="!mayEdit || !!networkLocked" /></div>
         </div>

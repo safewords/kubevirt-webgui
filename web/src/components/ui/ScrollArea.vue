@@ -4,7 +4,7 @@ defineProps<{ label: string }>()
 </script>
 
 <template>
-  <div role="region" tabindex="0" :aria-label="label" class="overflow-auto rounded-md border border-line bg-surface-1">
+  <div role="region" tabindex="0" :aria-label="label" class="relative overflow-auto rounded-md border border-line bg-surface-1">
     <slot />
   </div>
 </template>

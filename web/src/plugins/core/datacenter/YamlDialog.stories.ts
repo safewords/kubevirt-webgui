@@ -69,7 +69,8 @@ export const ClosedHalfway: Story = {
   async play() {
     const user = await realUser()
     await write('metadata: {name: slow-lane}')
-    await user.keyboard('{Escape}')
+    // The first Escape leaves the editor, the second the dialog.
+    await user.keyboard('{Escape}{Escape}')
     await expect(await screen.findByRole('dialog', { name: 'Discard your changes' })).toBeVisible()
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Discard your changes' })).toBeNull())
