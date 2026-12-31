@@ -88,6 +88,15 @@ export const YourAccess: Story = {
   },
 }
 
+/** Some clusters decide with something that cannot list its rules. */
+export const YourAccessIncomplete: Story = {
+  parameters: { app: { gateway: { 'access.rules': accessRules(true) } } },
+  async play({ canvas }) {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Show' }))
+    await expect(await canvas.findByText(/could not work out all of your rights/)).toBeVisible()
+  },
+}
+
 export const NoAccess: Story = {
   parameters: { app: { gateway: { 'access.rules': () => ({ resourceRules: [{ verbs: ['get'], apiGroups: ['*'] }], nonResourceRules: [], incomplete: false }) } } },
   async play({ canvas }) {

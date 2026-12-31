@@ -10,6 +10,7 @@ import { can } from '@/stores/access'
 import { confirm, openDialog, run } from '@/services/dialogs'
 import DataTable, { type Column } from '@/components/ui/DataTable.vue'
 import LoadError from '@/components/ui/LoadError.vue'
+import Notice from '@/components/ui/Notice.vue'
 import ScrollArea from '@/components/ui/ScrollArea.vue'
 import RoleBindingDialog from './RoleBindingDialog.vue'
 
@@ -74,12 +75,14 @@ interface Rule {
   verbs: string[]
 }
 const rules = ref<Rule[] | null>(null)
+const incomplete = ref(false)
 const rulesError = ref<string | null>(null)
 async function loadRules() {
   rulesError.value = null
   try {
     const status = await gateway.call<{ resourceRules: Rule[]; incomplete: boolean }>('access.rules', { namespace: props.ctx.name })
     rules.value = status.resourceRules.filter((r) => (r.apiGroups ?? []).some((g) => g === '*' || g === '' || g.includes('kubevirt')))
+    incomplete.value = status.incomplete
   } catch (e) {
     rulesError.value = errorMessage(e)
   }
@@ -110,6 +113,7 @@ async function loadRules() {
       </div>
       <LoadError v-if="rulesError" what="your access" :error="rulesError" @retry="loadRules" />
       <template v-else-if="rules">
+        <Notice v-if="incomplete" kind="warning" class="mb-2">The server could not work out all of your rights, so this list may be missing some.</Notice>
         <ScrollArea label="Your access">
           <table class="table-dense">
             <thead><tr><th class="w-64">API groups</th><th>Resources</th><th class="w-72">Verbs</th></tr></thead>
