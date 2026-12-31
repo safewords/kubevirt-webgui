@@ -83,7 +83,7 @@ class Gateway {
   private queue = new Map<string, object>()
   private attempts = 0
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
-  private pingTimer: ReturnType<typeof setInterval> | null = null
+  private pingTimer: ReturnType<typeof setInterval> | undefined
   private helloWaiters: Array<(hello: Hello) => void> = []
 
   /** Runs after every (re)connection, before queued frames are flushed. */
@@ -105,21 +105,34 @@ class Gateway {
     const socket = new WebSocket(this.url())
     this.socket = socket
 
-    socket.onmessage = (event) => void this.receive(socket, event.data)
-    socket.onclose = () => {
-      if (this.socket !== socket) return
-      this.socket = null
-      this.ready = false
-      this.state.value = 'closed'
-      if (this.pingTimer) clearInterval(this.pingTimer)
-      this.queue.clear()
-      for (const [id, pending] of this.pending) {
-        clearTimeout(pending.timer)
-        pending.reject({ code: 'Disconnected', status: 0, message: 'the connection to the server was lost' })
-        this.pending.delete(id)
-      }
-      this.scheduleReconnect()
+    socket.onmessage = (event) => {
+      if (this.socket === socket) void this.receive(socket, event.data)
     }
+    socket.onclose = () => {
+      if (this.socket === socket) this.lost()
+    }
+  }
+
+  private lost() {
+    this.socket = null
+    this.ready = false
+    this.state.value = 'closed'
+    this.latency.value = null
+    clearInterval(this.pingTimer)
+    this.queue.clear()
+    for (const [id, pending] of this.pending) {
+      clearTimeout(pending.timer)
+      pending.reject({ code: 'Disconnected', status: 0, message: 'the connection to the server was lost' })
+      this.pending.delete(id)
+    }
+    this.scheduleReconnect()
+  }
+
+  /** Give this connection up. A dead one can take minutes to close, so nothing waits for that. */
+  private abandon() {
+    const socket = this.socket!
+    this.lost()
+    socket.close()
   }
 
   private scheduleReconnect() {
@@ -212,14 +225,14 @@ class Gateway {
   }
 
   private startPing() {
-    if (this.pingTimer) clearInterval(this.pingTimer)
     this.pingTimer = setInterval(async () => {
       const started = performance.now()
       try {
         await this.raw('ping', {}, 10000)
         this.latency.value = Math.round(performance.now() - started)
-      } catch {
-        this.latency.value = null
+      } catch (error) {
+        // No answer although nothing closed: a laptop that slept, a router that forgot.
+        if ((error as RpcError).code === 'Timeout') this.abandon()
       }
     }, 20000)
   }

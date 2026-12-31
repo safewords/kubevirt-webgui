@@ -267,3 +267,30 @@ it('says hello only once the session is known', async () => {
   await settle()
   expect(greeted.value).toEqual(hello)
 })
+
+describe('a connection that has gone silent', () => {
+  it('is replaced, and what the old one still says is ignored', async () => {
+    const seen: unknown[] = []
+    await open()
+    const sub = gateway.subscribe('tasks', {}, (event) => seen.push(event))
+    const old = socket()
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(gateway.state.value).toBe('closed')
+    expect(gateway.latency.value).toBeNull()
+    old.receive({ op: 'event', id: sub.id, data: 'late' })
+    await vi.advanceTimersByTimeAsync(500)
+    expect(sockets).toHaveLength(2)
+    socket().receive(hello)
+    await settle()
+    expect(sent().map((f) => f.topic)).toEqual(['tasks'])
+    expect(seen).toEqual([])
+  })
+
+  it('is not measured twice when it was lost anyway', async () => {
+    await open()
+    await vi.advanceTimersByTimeAsync(20_000)
+    socket().drop()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(sockets).toHaveLength(2)
+  })
+})
