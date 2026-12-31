@@ -47,6 +47,14 @@ export const DetachAnUnseenClaim: Story = {
   },
 }
 
+/** Class 00 means that each interface says for itself what it is. */
+export const ClassOfItsInterfaces: Story = {
+  async play({ canvas }) {
+    await expect(within(await row(canvas, /Backup drive/)).getByText('08')).toBeVisible()
+    await expect(within(await row(canvas, /1209:0003/)).getByText('ff')).toBeVisible()
+  },
+}
+
 export const OnOneNode: Story = { args: { showNode: false } }
 export const Loading: Story = { args: { devices: [], loading: true } }
 export const Empty: Story = { args: { devices: [] } }

@@ -71,7 +71,7 @@ because it is the node you are looking at.
 |---|---|---|
 | **Device** | `spec.product`, else `spec.manufacturer`, with `spec.vendorId:spec.productId` | what the device says it is. A device that reports neither shows only the two IDs. |
 | **Serial** | `spec.serial` | the serial the device reports, if any. This is what decides whether a claim can follow the device — see [attaching](#attaching-a-device-to-a-vm). |
-| **Class** | `status.deviceClass`, else `status.interfaceClasses` joined | the USB class, which is the quickest way to tell a storage device from a radio. |
+| **Class** | `status.deviceClass`; `status.interfaceClasses` joined when that is `00`, which leaves it to each interface | the USB class, which is the quickest way to tell a storage device from a radio. |
 | **Node** | `status.node` | the node it is physically plugged into. |
 | **Port** | `status.portPath` | the port path on that node, which is how you tell two identical devices apart when neither has a serial. |
 | **Identity** | `spec.identity` | how atomic-usb can recognise this device again. Only a value beginning `Serial` is stable enough to follow across re-plugs. |

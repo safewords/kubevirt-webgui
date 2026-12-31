@@ -14,10 +14,16 @@ const props = withDefaults(defineProps<{ devices: KObject[]; showNode?: boolean;
 const usb = useUsb()
 const selected = ref<string | null>(null)
 
+/** Class 00 means that every interface says for itself what it is. */
+function usbClass({ status }: KObject): string {
+  const own = status?.deviceClass ?? '00'
+  return own === '00' ? (status?.interfaceClasses ?? []).join(', ') || (status?.deviceClass ?? '') : own
+}
+
 const columns = computed<Column<KObject>[]>(() => [
   { key: 'product', label: 'Device', value: (d) => deviceLabel(d) },
   { key: 'serial', label: 'Serial', value: (d) => d.spec?.serial ?? '' },
-  { key: 'class', label: 'Class', value: (d) => d.status?.deviceClass ?? (d.status?.interfaceClasses ?? []).join(', ') },
+  { key: 'class', label: 'Class', value: usbClass },
   ...(props.showNode ? [{ key: 'node', label: 'Node', value: (d: KObject) => d.status?.node ?? '' }] : []),
   { key: 'port', label: 'Port', value: (d) => d.status?.portPath ?? '' },
   { key: 'identity', label: 'Identity', value: (d) => d.spec?.identity },
