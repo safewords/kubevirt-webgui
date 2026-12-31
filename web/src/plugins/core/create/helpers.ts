@@ -8,13 +8,13 @@
  * receiving an upload — so the browser never handles the image bytes except
  * when it is the source.
  */
-import { computed, ref, watch, type Ref } from 'vue'
+import { computed, onScopeDispose, ref, watch, type Ref } from 'vue'
 import type { KObject } from '@/api/types'
 import { useWatch, useMultiWatch } from '@/stores/watch'
 import { useCluster } from '@/stores/cluster'
 import { can } from '@/stores/access'
 import { useInventory } from '@/plugins/core/inventory'
-import { gateway } from '@/api/gateway'
+import { errorMessage, gateway } from '@/api/gateway'
 import { quantity } from '@/util/format'
 
 export const IMAGE_TYPE_LABEL = 'kubevirt-webgui/image-type'
@@ -119,19 +119,26 @@ export function useImageProbe(url: Ref<string>) {
   const failure = ref<string | null>(null)
   let timer: ReturnType<typeof setTimeout> | undefined
   let latest = 0
-  watch(url, (value) => {
+  // An answer still on its way is for the address before, or for a closed form.
+  const forget = () => {
     clearTimeout(timer)
+    latest++
+    probing.value = false
+  }
+  onScopeDispose(forget)
+  watch(url, (value) => {
+    forget()
     probe.value = null
     failure.value = null
     if (!/^https?:\/\/\S+$/.test(value.trim())) return
     timer = setTimeout(async () => {
-      const ticket = ++latest
+      const ticket = latest
       probing.value = true
       try {
         const answer = await gateway.call<ImageProbe>('datavolume.probe', { url: value.trim() }, { timeout: 30_000 })
         if (ticket === latest) probe.value = answer
       } catch (e) {
-        if (ticket === latest) failure.value = (e as { message?: string }).message ?? String(e)
+        if (ticket === latest) failure.value = errorMessage(e)
       } finally {
         if (ticket === latest) probing.value = false
       }
