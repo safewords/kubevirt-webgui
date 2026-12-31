@@ -23,6 +23,10 @@ describe('the setting', () => {
     for (const vm of [null, undefined, bridgedVm('scada'), withSetting('{ broken'), withSetting('lan: yes')]) expect(readEntries(vm)).toEqual([])
   })
 
+  it('keeps what can be read of one written by hand', () => {
+    expect(readEntries(withSetting('- null\n- lan\n- [lan]\n- clients: []\n- interface: lan\n  clients: 10.1.0.0/24 10.2.0.0/24\n- interface: plant\n- interface: field\n  clients: [10.3.0.0/16, 7]\n')).map((e) => [e.interface, e.clients])).toEqual([['lan', ['10.1.0.0/24', '10.2.0.0/24']], ['plant', []], ['field', ['10.3.0.0/16']]])
+  })
+
 })
 
 describe('the report of the node agent', () => {
@@ -32,6 +36,12 @@ describe('the report of the node agent', () => {
 
   it('is nothing when it is absent or unreadable', () => {
     for (const vmi of [null, undefined, bridgedVmi('scada'), withStatus('{ broken')]) expect(readStatus(vmi)).toBeNull()
+  })
+
+  it('may be something else entirely', () => {
+    expect(readStatus(withStatus('"yes"'))).toBeNull()
+    expect(readStatus(withStatus('{"state":"Pending"}'))).toEqual({ state: 'Pending', interfaces: [] })
+    expect(readStatus(withStatus('{"state":"Pending","interfaces":[null,{"interface":"lan"}]}'))!.interfaces).toEqual([{ interface: 'lan' }])
   })
 
 })
@@ -88,6 +98,11 @@ describe('presets', () => {
     const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full') })
     expect(() => savePresets([])).not.toThrow()
     full.mockRestore()
+  })
+
+  it('are only those that have a name and ranges', () => {
+    localStorage.setItem(KEY, '[null, "VPN", {"clients":[]}, {"name":"VPN"}, {"name":"Office","clients":["10.9.0.0/16",1]}]')
+    expect(loadPresets()).toEqual([{ name: 'VPN', clients: [] }, { name: 'Office', clients: ['10.9.0.0/16'] }])
   })
 
 })

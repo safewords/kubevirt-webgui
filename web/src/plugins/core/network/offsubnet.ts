@@ -44,12 +44,18 @@ export interface NatStatus {
   interfaces: NatInterfaceStatus[]
 }
 
+const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
+const texts = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v) => typeof v === 'string') : [])
+
+/** People write this annotation by hand too: what is not an entry is left out, and one range alone is a list of one. */
 export function readEntries(vm: KObject | null | undefined): NatEntry[] {
   const text = vm?.spec?.template?.metadata?.annotations?.[SPEC_ANNOTATION]
   if (!text) return []
   try {
     const parsed = load(text)
-    return Array.isArray(parsed) ? (parsed as NatEntry[]) : []
+    return (Array.isArray(parsed) ? parsed : [])
+      .filter((e) => isObject(e) && typeof e.interface === 'string')
+      .map((e) => ({ ...e, clients: typeof e.clients === 'string' ? splitRanges(e.clients) : texts(e.clients) }))
   } catch {
     return []
   }
@@ -59,7 +65,8 @@ export function readStatus(vmi: KObject | null | undefined): NatStatus | null {
   const text = vmi?.metadata?.annotations?.[STATUS_ANNOTATION]
   if (!text) return null
   try {
-    return JSON.parse(text) as NatStatus
+    const parsed = JSON.parse(text)
+    return isObject(parsed) ? ({ ...parsed, interfaces: Array.isArray(parsed.interfaces) ? parsed.interfaces.filter(isObject) : [] } as unknown as NatStatus) : null
   } catch {
     return null
   }
@@ -116,7 +123,7 @@ export interface RangePreset {
 export function loadPresets(): RangePreset[] {
   try {
     const parsed = JSON.parse(localStorage.getItem(PRESETS_KEY) ?? '[]')
-    return Array.isArray(parsed) ? parsed : []
+    return (Array.isArray(parsed) ? parsed : []).filter((p) => isObject(p) && typeof p.name === 'string').map((p) => ({ name: p.name, clients: texts(p.clients) }))
   } catch {
     return []
   }

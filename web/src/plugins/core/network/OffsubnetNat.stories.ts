@@ -195,6 +195,16 @@ export const ChangedElsewhere: Story = {
   },
 }
 
+/** Written by hand, not quite as documented. What can be read is shown, and nothing breaks. */
+export const WrittenByHand: Story = {
+  parameters: { app: { objects: objects('- null\n- lan\n- interface: lan\n  clients: 10.1.0.0/24\n  snatTo: 192.0.2.1\n', '{"state":"Pending"}') } },
+  async play({ canvas }) {
+    await on(canvas)
+    await expect(canvas.getByLabelText('Client ranges')).toHaveValue('10.1.0.0/24')
+    await expect(canvas.getByText('Pending')).toBeVisible()
+  },
+}
+
 export const Refused: Story = {
   parameters: { app: { gateway: { 'resource.patch': fail(403, 'Forbidden', 'virtualmachines "scada" is forbidden: no') } } },
   async play({ canvas }) {
