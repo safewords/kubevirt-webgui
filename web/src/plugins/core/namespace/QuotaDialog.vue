@@ -33,7 +33,8 @@ const hard = reactive<Record<string, string>>({ ...before })
 const busy = ref(false)
 const error = ref<string | null>(null)
 
-const nameProblem = computed(() => (isDnsLabel(name.value) ? null : 'Use lowercase letters, digits and dashes, up to 63 characters.'))
+/** A quota that exists keeps the name it has, which may be one this form would not give. */
+const nameProblem = computed(() => (editing.value || isDnsLabel(name.value) ? null : 'Use lowercase letters, digits and dashes, up to 63 characters.'))
 const quantityPattern = /^[0-9]+(\.[0-9]+)?(m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?$/
 function problem(f: (typeof FIELDS)[number]) {
   const value = hard[f.key].trim()

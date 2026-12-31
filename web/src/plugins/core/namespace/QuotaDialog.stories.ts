@@ -73,6 +73,19 @@ export const WholeNumbers: Story = {
   },
 }
 
+/** Kubernetes allows dots in the name of a quota, so one made elsewhere may have them. */
+export const NameFromElsewhere: Story = {
+  args: { quota: quota('team.compute', { pods: '10' }, {}) },
+  parameters: { app: { objects: () => [...namespaceObjects(), quota('team.compute', { pods: '10' }, {})] } },
+  async play() {
+    const form = await open()
+    await fill(form, { Pods: '20' })
+    await expect(form.queryByText(/Use lowercase letters/)).toBeNull()
+    await userEvent.click(form.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(theCluster().get({ ...TEAM, name: 'team.compute' }).spec!.hard).toEqual({ pods: '20' }))
+  },
+}
+
 /** What was filled in stays, to try again. */
 export const Refused: Story = {
   parameters: { app: { gateway: { 'resource.create': fail(403, 'Forbidden', 'resourcequotas is forbidden: User "ada" cannot create resource "resourcequotas"') } } },
