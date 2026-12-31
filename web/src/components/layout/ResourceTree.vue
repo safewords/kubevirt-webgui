@@ -49,14 +49,18 @@ interface Visible {
   node: TreeNode
   depth: number
   parent?: string
+  open?: boolean
+  /** Its place among its siblings, and how many they are. */
+  place: [number, number]
 }
 const visible = computed(() => {
   const out: Visible[] = []
   const walk = (list: TreeNode[], depth: number, parent?: string) => {
-    for (const node of list) {
-      out.push({ node, depth, parent })
-      if (node.children?.length && ui.isOpen(node.key, depth)) walk(node.children, depth + 1, node.key)
-    }
+    list.forEach((node, index) => {
+      const open = node.children?.length ? ui.isOpen(node.key, depth) : undefined
+      out.push({ node, depth, parent, open, place: [index + 1, list.length] })
+      if (open) walk(node.children!, depth + 1, node.key)
+    })
   }
   walk(nodes.value, 0)
   return out
@@ -81,17 +85,17 @@ function focus(item: Visible | undefined) {
 // folded: the closest one above takes over.
 watch(visible, async (now, before) => {
   const left = new Set(now.map((v) => v.node.key))
-  if (!root.value?.contains(document.activeElement) || left.has(at.value!)) return
+  if (at.value === null || left.has(at.value) || !root.value?.contains(document.activeElement)) return
   const above = before.slice(0, before.findIndex((v) => v.node.key === at.value)).findLast((v) => left.has(v.node.key))
   await nextTick()
   focus(above)
 })
 
-function activate({ node, depth }: Pick<Visible, 'node' | 'depth'>) {
+function activate({ node, depth, open }: Visible) {
   if (node.to) {
     router.push(routeTo(node.to, node.to.panel))
     emit('navigate')
-  } else if (node.children?.length) ui.toggle(node.key, depth)
+  } else if (open !== undefined) ui.toggle(node.key, depth)
 }
 
 let typed = ''
@@ -111,8 +115,6 @@ function onKey(event: KeyboardEvent) {
   const list = visible.value
   const index = list.findIndex((v) => v.node.key === current.value)
   const item = list[index]
-  const branch = !!item.node.children?.length
-  const open = branch && ui.isOpen(item.node.key, item.depth)
   switch (event.key) {
     case 'ArrowDown':
       focus(list[index + 1])
@@ -127,11 +129,11 @@ function onKey(event: KeyboardEvent) {
       focus(list.at(-1))
       break
     case 'ArrowRight':
-      if (open) focus(list[index + 1])
-      else if (branch) ui.toggle(item.node.key, item.depth, true)
+      if (item.open) focus(list[index + 1])
+      else if (item.open === false) ui.toggle(item.node.key, item.depth, true)
       break
     case 'ArrowLeft':
-      if (open) ui.toggle(item.node.key, item.depth, false)
+      if (item.open) ui.toggle(item.node.key, item.depth, false)
       else focus(list.find((v) => v.node.key === item.parent))
       break
     case 'Enter':
@@ -155,7 +157,17 @@ function onKey(event: KeyboardEvent) {
     </div>
     <nav class="min-h-0 flex-1 overflow-auto py-1 select-none" aria-label="Resources">
       <div v-if="nodes.length" ref="root" role="tree" :aria-label="view.title" @keydown="onKey">
-        <TreeItem v-for="node in nodes" :id="id" :key="node.key" :node="node" :depth="0" :selected="selectedKey" :current="current" @activate="activate" @focused="at = $event" />
+        <TreeItem
+          v-for="item in visible"
+          :id="`${id}-${item.node.key}`"
+          :key="item.node.key"
+          v-bind="item"
+          :selected="!!item.node.to && refKey(item.node.to) === selectedKey"
+          :tabindex="current === item.node.key ? 0 : -1"
+          @activate="activate(item)"
+          @toggle="ui.toggle(item.node.key, item.depth)"
+          @focus="at = item.node.key"
+        />
       </div>
     </nav>
   </div>

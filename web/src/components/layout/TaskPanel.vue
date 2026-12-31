@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** The task log and cluster log along the bottom — as in Proxmox. */
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { faChevronDown, faChevronUp, faListCheck, faScroll, faSpinner, faCircleCheck, faCircleXmark, faCircleStop, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
 import { can } from '@/stores/access'
 import { useTasks } from '@/stores/tasks'
@@ -21,6 +21,7 @@ const tasks = useTasks()
 const ui = useUi()
 const inventory = useInventory()
 const tab = ref<'tasks' | 'log'>('tasks')
+onMounted(() => tasks.start())
 const now = useNow(() => ui.taskPanelOpen && tab.value === 'tasks' && tasks.running.length > 0)
 
 const statusIcon = {

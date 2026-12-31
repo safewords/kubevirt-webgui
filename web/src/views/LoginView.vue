@@ -96,10 +96,8 @@ async function submit() {
       <form class="card overflow-hidden" novalidate @submit.prevent="submit">
         <h1 class="card-header"><Fa :icon="faRightToBracket" class="text-accent" /> Sign in with your cluster credentials</h1>
         <div class="space-y-3 p-4">
-          <div role="alert">
-            <Notice v-if="error ?? session.lastError" kind="error">{{ error ?? session.lastError }}</Notice>
-            <Notice v-else-if="'expired' in route.query" kind="info">Your session has expired. Please sign in again.</Notice>
-          </div>
+          <Notice v-if="error ?? session.lastError" kind="error">{{ error ?? session.lastError }}</Notice>
+          <Notice v-else-if="'expired' in route.query" kind="info">Your session has expired. Please sign in again.</Notice>
           <Field v-slot="realmField" label="Realm">
             <select v-bind="realmField" v-model="realm" class="input">
               <option value="token">Kubernetes token (ServiceAccount or OIDC)</option>

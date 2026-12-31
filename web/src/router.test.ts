@@ -67,7 +67,7 @@ it('waits a few seconds for the server, not longer', async () => {
 describe('a new page', () => {
   it('gives its heading the focus, but not the first one or for a change of query', async () => {
     await startApp()
-    document.body.innerHTML = '<button>Before</button><h1>Datacenter</h1>'
+    document.body.innerHTML = '<button>Before</button><main><h1>Datacenter</h1></main>'
     const [button, heading] = [document.querySelector('button')!, document.querySelector('h1')!]
     button.focus()
     const router = await visit('/dc')

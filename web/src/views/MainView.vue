@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, watch } from 'vue'
+import { computed, nextTick, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import AppHeader from '@/components/layout/AppHeader.vue'
 import ResourceTree from '@/components/layout/ResourceTree.vue'
@@ -11,7 +11,6 @@ import Notice from '@/components/ui/Notice.vue'
 import { useNarrow } from '@/components/layout/viewport'
 import { useUi } from '@/stores/ui'
 import { useCluster } from '@/stores/cluster'
-import { useTasks } from '@/stores/tasks'
 import { useInventory } from '@/plugins/core/inventory'
 import { focusHeading } from '@/services/page'
 import { registry } from '@/plugins/registry'
@@ -19,13 +18,10 @@ import { registry } from '@/plugins/registry'
 const route = useRoute()
 const ui = useUi()
 const cluster = useCluster()
-const tasks = useTasks()
 const narrow = useNarrow()
 
 // The inventory feeds the tree, search and summaries.
 useInventory()
-
-onMounted(() => tasks.start())
 
 const ready = computed(() => !!cluster.discovery && registry.plugins.some((p) => p.id === 'core'))
 // Someone who just signed in is on the heading of the wait: take them along.

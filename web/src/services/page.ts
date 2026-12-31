@@ -30,7 +30,7 @@ export function usePageTitle(parts: () => Array<string | undefined>) {
 
 /** Say where a new page is: its heading takes the focus, so a screen reader reads it. */
 export function focusHeading() {
-  const heading = document.querySelector<HTMLElement>('h1')
+  const heading = document.querySelector<HTMLElement>('main h1')
   heading?.setAttribute('tabindex', '-1')
   heading?.focus({ preventScroll: true })
 }

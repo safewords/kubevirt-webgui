@@ -95,7 +95,7 @@ const remains = computed(() => Object.values(ctx.related).find((object) => objec
 // On a phone the panels are a strip: keep the one on screen in sight.
 const nav = ref<HTMLElement | null>(null)
 watch(
-  () => activePanel.value?.id,
+  () => [activePanel.value?.id, panels.value.length],
   async () => {
     await nextTick()
     nav.value?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -157,7 +157,8 @@ watch(
         </template>
       </nav>
 
-      <div role="region" :aria-label="activePanel?.title ?? heading" tabindex="0" class="min-h-0 min-w-0 flex-1 overflow-auto">
+      <div role="region" :aria-label="activePanel ? `${heading}: ${activePanel.title}` : heading" tabindex="0" class="min-h-0 min-w-0 flex-1 overflow-auto">
+        <h2 v-if="activePanel" class="sr-only">{{ activePanel.title }}</h2>
         <div v-if="kind.resource && !ctx.object && primary.error.value" class="p-4">
           <LoadError :what="`this ${thing}`" :error="primary.error.value" @retry="primary.retry()" />
         </div>
