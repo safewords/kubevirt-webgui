@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
-import { computed, ref, shallowRef } from 'vue'
-import { gateway } from '@/api/gateway'
+import { computed, onScopeDispose, ref, shallowRef } from 'vue'
+import { errorMessage, gateway } from '@/api/gateway'
 import type { Discovery, NamespaceSummary } from '@/api/types'
 
 /** What the cluster serves, and where this user may work. */
@@ -13,42 +13,46 @@ export const useCluster = defineStore('cluster', () => {
 
   /** What discovery says, reduced to what screens care about. */
   function signature(d: Discovery): string {
-    return JSON.stringify([d.kubevirtVersion?.gitVersion, Object.entries(d.resources).map(([gv, rs]) => [gv, rs.map((r) => r.name)])])
+    return JSON.stringify([d.serverVersion.gitVersion, d.kubevirtVersion?.gitVersion, d.groups, Object.entries(d.resources).map(([gv, rs]) => [gv, rs.map((r) => r.name)])])
+  }
+
+  // An older request's answer never replaces a newer one's.
+  let loads = 0
+  let listings = 0
+
+  async function reloadNamespaces() {
+    const mine = ++listings
+    const ns = await gateway.call<{ canList: boolean; namespaces: NamespaceSummary[] }>('cluster.namespaces')
+    if (mine !== listings) return
+    canListNamespaces.value = ns.canList
+    namespaces.value = [...ns.namespaces].sort((a, b) => a.name.localeCompare(b.name))
   }
 
   async function load(refresh = false) {
+    const mine = ++loads
     loading.value = true
-    error.value = null
     try {
-      const [d, ns] = await Promise.all([
-        gateway.call<Discovery>('cluster.discovery', { refresh }),
-        gateway.call<{ canList: boolean; namespaces: NamespaceSummary[] }>('cluster.namespaces'),
-      ])
+      const [d] = await Promise.all([gateway.call<Discovery>('cluster.discovery', { refresh }), reloadNamespaces()])
+      if (mine !== loads) return
       // Replaced only on a real change: every screen that asks `has()` would
       // otherwise recompute once a minute for nothing.
       if (!discovery.value || signature(discovery.value) !== signature(d)) discovery.value = d
-      canListNamespaces.value = ns.canList
-      namespaces.value = [...ns.namespaces].sort((a, b) => a.name.localeCompare(b.name))
-    } catch (e: any) {
-      error.value = e?.message ?? String(e)
+      error.value = null
+    } catch (e) {
+      if (mine === loads) error.value = errorMessage(e)
     } finally {
-      loading.value = false
+      if (mine === loads) loading.value = false
     }
   }
 
-  let poller: ReturnType<typeof setInterval> | null = null
+  let poller: ReturnType<typeof setInterval> | undefined
+  onScopeDispose(() => clearInterval(poller))
   /** Re-read discovery and namespaces every minute. */
   function startPolling() {
     if (poller) return
     poller = setInterval(() => {
-      if (gateway.state.value === 'open') load().catch(() => {})
+      if (gateway.state.value === 'open') void load()
     }, 60_000)
-  }
-
-  async function reloadNamespaces() {
-    const ns = await gateway.call<{ canList: boolean; namespaces: NamespaceSummary[] }>('cluster.namespaces')
-    canListNamespaces.value = ns.canList
-    namespaces.value = [...ns.namespaces].sort((a, b) => a.name.localeCompare(b.name))
   }
 
   /**
